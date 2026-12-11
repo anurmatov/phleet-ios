@@ -1269,6 +1269,54 @@
         }
       }
     },
+    "a11y.run.autonomous" : {
+      "comment" : "Spoken label for the button that starts switching a run to autonomous mode.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go autonomous"
+          }
+        }
+      }
+    },
+    "a11y.run.autonomousConfirm" : {
+      "comment" : "Spoken label for the button that confirms switching a run to autonomous mode.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run autonomously to completion"
+          }
+        }
+      }
+    },
+    "a11y.run.autonomousKeep" : {
+      "comment" : "Spoken label for the button that backs out of switching a run to autonomous mode.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep human gates"
+          }
+        }
+      }
+    },
+    "a11y.run.autonomousState" : {
+      "comment" : "Spoken label for the state of a go-autonomous request.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autonomous mode"
+          }
+        }
+      }
+    },
     "a11y.run.cancel" : {
       "comment" : "Spoken label for the button that starts cancelling a run.",
       "extractionState" : "manual",
@@ -2585,6 +2633,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Confirm it’s you to send this action."
+          }
+        }
+      }
+    },
+    "confirmOwner.reason.autonomous" : {
+      "comment" : "Reason shown by the system prompt before a run is switched to autonomous mode.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm it’s you to let this run proceed autonomously."
           }
         }
       }
@@ -5319,6 +5379,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Phleet"
+          }
+        }
+      }
+    },
+    "run.autonomous" : {
+      "comment" : "Button that starts switching a running workflow to autonomous mode.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go autonomous"
+          }
+        }
+      }
+    },
+    "run.autonomous.confirm" : {
+      "comment" : "Button that confirms switching a running workflow to autonomous mode.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run autonomously to completion"
+          }
+        }
+      }
+    },
+    "run.autonomous.help" : {
+      "comment" : "Explains what switching a run to autonomous mode does.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resolves this workflow’s current and remaining delivery gates automatically without waiting for approval."
+          }
+        }
+      }
+    },
+    "run.autonomous.keep" : {
+      "comment" : "Button that backs out of switching a run to autonomous mode.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep human gates"
+          }
+        }
+      }
+    },
+    "run.autonomous.requested" : {
+      "comment" : "Shown after the orchestrator accepted a go-autonomous signal.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autonomous mode enabled. Remaining delivery gates will resolve automatically."
           }
         }
       }

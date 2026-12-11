@@ -119,6 +119,10 @@ enum AccessibilityIdentifier: String, CaseIterable {
 
     case runWebLink = "run.webLink"
     case runSecondWebLink = "run.secondWebLink"
+    case runAutonomous = "run.autonomous"
+    case runAutonomousConfirm = "run.autonomousConfirm"
+    case runAutonomousKeep = "run.autonomousKeep"
+    case runAutonomousState = "run.autonomousState"
     case runTerminate = "run.terminate"
     case runTerminateConfirm = "run.terminateConfirm"
     case runTerminateKeep = "run.terminateKeep"

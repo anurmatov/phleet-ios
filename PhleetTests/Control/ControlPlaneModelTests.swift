@@ -325,6 +325,64 @@ final class ControlPlaneModelTests: XCTestCase {
         XCTAssertNil(model.decisionState(for: gate))
     }
 
+    // MARK: - Go autonomous
+
+    func testGoAutonomousSendsSignalClearsWaitingGateAndMarksRequested() async throws {
+        let api = try makeAPI()
+        var registry = try ControlFixture.registry()
+        let goAutonomous = SignalDefinition(
+            name: "go-autonomous",
+            label: "autonomous mode",
+            buttons: [SignalButton(label: "Go Autonomous", payload: #"{"Autonomous":true}"#, requiresComment: false)],
+            validPhases: nil
+        )
+        registry["UwePrImplementationWorkflow", default: []].append(goAutonomous)
+        api.registryResult = .success(registry)
+
+        let model = makeModel(api)
+        await model.refresh()
+
+        let gate = try mergeGate(model)
+        XCTAssertTrue(model.canGoAutonomous(gate.run))
+
+        let ok = await model.goAutonomous(gate.run)
+
+        XCTAssertTrue(ok)
+        XCTAssertEqual(model.autonomousState(for: gate.run), .requested)
+        XCTAssertFalse(model.isWaiting(gate), "waiting delivery gate clears immediately after go-autonomous")
+        let sent = try XCTUnwrap(api.sentSignals.last)
+        XCTAssertEqual(sent.signalName, "go-autonomous")
+        XCTAssertEqual(sent.workflowType, gate.run.workflowType)
+        XCTAssertEqual(sent.runId, gate.run.runId)
+        XCTAssertEqual(sent.payload, #"{"Autonomous":true}"#)
+        XCTAssertNil(sent.expectedGateRef)
+    }
+
+    func testGoAutonomousRecordsFailureWhenRejected() async throws {
+        let api = try makeAPI()
+        var registry = try ControlFixture.registry()
+        let goAutonomous = SignalDefinition(
+            name: "go-autonomous",
+            label: "autonomous mode",
+            buttons: [SignalButton(label: "Go Autonomous", payload: #"{"Autonomous":true}"#, requiresComment: false)],
+            validPhases: nil
+        )
+        registry["UwePrImplementationWorkflow", default: []].append(goAutonomous)
+        api.registryResult = .success(registry)
+
+        let model = makeModel(api)
+        await model.refresh()
+
+        let gate = try mergeGate(model)
+        api.signalResult = .failure(ControlAPIError.refused(status: 403, message: "denied"))
+
+        let ok = await model.goAutonomous(gate.run)
+
+        XCTAssertFalse(ok)
+        XCTAssertEqual(model.autonomousState(for: gate.run), .failed(.refused("denied")))
+        XCTAssertTrue(model.isWaiting(gate))
+    }
+
     // MARK: - The loops
 
     func testStartingReadsOnceAndAttachesTheSocket() async throws {
