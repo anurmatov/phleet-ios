@@ -41,6 +41,19 @@ enum PendingGates {
         return gates.sorted(by: waitingLongestFirst)
     }
 
+    /// Signal name that switches a running delivery workflow into autonomous mode.
+    static let goAutonomousSignalName = "go-autonomous"
+
+    /// The `go-autonomous` signal definition when a running workflow's type supports it.
+    static func goAutonomousSignal(
+        for run: WorkflowRun,
+        in registry: [String: [SignalDefinition]]
+    ) -> SignalDefinition? {
+        guard run.isRunning else { return nil }
+        return definitions(for: run.workflowType, in: registry)
+            .first { $0.name.caseInsensitiveCompare(goAutonomousSignalName) == .orderedSame }
+    }
+
     /// The orchestrator looks a workflow type up without regard to case, so this does too.
     static func definitions(
         for workflowType: String,

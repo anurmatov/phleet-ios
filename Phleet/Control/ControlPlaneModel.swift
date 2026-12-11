@@ -54,6 +54,13 @@ final class ControlPlaneModel {
         case failed(DecisionFailure)
     }
 
+    /// State of a mid-flight `go-autonomous` signal sent for one running workflow.
+    enum AutonomousState: Equatable, Sendable {
+        case sending
+        case requested
+        case failed(ActionFailure)
+    }
+
     /// Why something other than a gate decision did not land: an agent action, a cancelled run,
     /// a started workflow.
     enum ActionFailure: Equatable, Sendable {
@@ -214,6 +221,9 @@ final class ControlPlaneModel {
 
     private(set) var decisionStates: [String: DecisionState] = [:]
 
+    /// The last mid-flight `go-autonomous` request sent per run (`WorkflowRun.identity`).
+    private(set) var autonomousStates: [String: AutonomousState] = [:]
+
     /// The last action sent to each agent, by agent name.
     private(set) var agentActionStates: [String: AgentActionState] = [:]
 
@@ -272,6 +282,15 @@ final class ControlPlaneModel {
 
     func decisionState(for gate: PendingGate) -> DecisionState? {
         decisionStates[gate.id]
+    }
+
+    /// True when `run` is running and its workflow type registers the `go-autonomous` signal.
+    func canGoAutonomous(_ run: WorkflowRun) -> Bool {
+        PendingGates.goAutonomousSignal(for: run, in: registry) != nil
+    }
+
+    func autonomousState(for run: WorkflowRun) -> AutonomousState? {
+        autonomousStates[run.identity]
     }
 
     // MARK: - Lifecycle
@@ -444,6 +463,50 @@ final class ControlPlaneModel {
         if case .failed? = decisionStates[gate.id] {
             decisionStates[gate.id] = nil
         }
+    }
+
+    /// Sends the mid-flight `go-autonomous` signal to a running delivery workflow so its current
+    /// and subsequent delivery approval gates resolve automatically without waiting on a human.
+    @discardableResult
+    func goAutonomous(_ run: WorkflowRun) async -> Bool {
+        guard autonomousStates[run.identity] != .sending,
+              let signal = PendingGates.goAutonomousSignal(for: run, in: registry) else {
+            return false
+        }
+
+        let payload = signal.buttons.first?.payload ?? #"{"Autonomous":true}"#
+        let body = SignalRequestBody(
+            signalName: signal.name,
+            workflowType: run.workflowType,
+            payload: payload,
+            runId: run.runId,
+            expectedGateRef: nil
+        )
+
+        autonomousStates[run.identity] = .sending
+        do {
+            try await api.sendSignal(
+                connection,
+                namespace: run.namespace,
+                workflowId: run.workflowId,
+                body: body
+            )
+        } catch {
+            let failure = ActionFailure.from(error)
+            autonomousStates[run.identity] = .failed(failure)
+            if failure == .outcomeUnknown {
+                await refresh()
+            }
+            return false
+        }
+
+        autonomousStates[run.identity] = .requested
+        for pending in PendingGates.derive(runs: [run], registry: registry)
+            where !pending.isHumanInput {
+            answeredGateIds.insert(pending.id)
+        }
+        await refresh()
+        return true
     }
 
     // MARK: - Agent actions

@@ -192,4 +192,47 @@ final class PendingGateTests: XCTestCase {
         XCTAssertNil(encoded["expectedGateRef"])
         XCTAssertEqual(encoded["runId"] as? String, "run-design-1")
     }
+
+    // MARK: - Go autonomous
+
+    func testGoAutonomousSignalIsFoundForRunningRegisteredTypesAndNeverDerivesAPendingGate() {
+        let goAutonomous = SignalDefinition(
+            name: "go-autonomous",
+            label: "autonomous mode",
+            buttons: [SignalButton(label: "Go Autonomous", payload: #"{"Autonomous":true}"#, requiresComment: false)],
+            validPhases: nil
+        )
+        let registry: [String: [SignalDefinition]] = [
+            "UweDesignWorkflow": [goAutonomous]
+        ]
+        let running = WorkflowRun(
+            workflowId: "design-1",
+            runId: "run-1",
+            workflowType: "UweDesignWorkflow",
+            namespace: "fleet",
+            status: "Running",
+            phase: "consensus-review"
+        )
+        let completed = WorkflowRun(
+            workflowId: "design-2",
+            runId: "run-2",
+            workflowType: "UweDesignWorkflow",
+            namespace: "fleet",
+            status: "Completed",
+            phase: "design-approval"
+        )
+        let humanInput = WorkflowRun(
+            workflowId: "hi-1",
+            runId: "run-3",
+            workflowType: "UweHumanInputWorkflow",
+            namespace: "fleet",
+            status: "Running",
+            phase: "request-input"
+        )
+
+        XCTAssertEqual(PendingGates.goAutonomousSignal(for: running, in: registry)?.name, "go-autonomous")
+        XCTAssertNil(PendingGates.goAutonomousSignal(for: completed, in: registry))
+        XCTAssertNil(PendingGates.goAutonomousSignal(for: humanInput, in: registry))
+        XCTAssertTrue(PendingGates.derive(runs: [running], registry: registry).isEmpty)
+    }
 }

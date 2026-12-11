@@ -18,6 +18,7 @@ struct GateDecisionView: View {
 
     @State private var comment = ""
     @State private var chosen: SignalButton?
+    @State private var isConfirmingAutonomous = false
     @State private var wasSent = false
     @State private var humanValue = ""
     @State private var confirmedHumanValue: String?
@@ -58,6 +59,9 @@ struct GateDecisionView: View {
             } else if isWaiting {
                 commentSection
                 decisionSection
+                if chosen == nil && model.canGoAutonomous(gate.run) {
+                    autonomousSection
+                }
             }
 
             if case .failed(let failure)? = model.decisionState(for: gate) {
@@ -324,6 +328,72 @@ struct GateDecisionView: View {
             } header: {
                 Text("gate.decision.title")
             }
+        }
+    }
+
+    @ViewBuilder
+    private var autonomousSection: some View {
+        let state = model.autonomousState(for: gate.run)
+
+        Section {
+            if isConfirmingAutonomous {
+                Button {
+                    Task {
+                        guard await confirmOwner(String(localized: "confirmOwner.reason.autonomous")) else {
+                            return
+                        }
+                        let accepted = await model.goAutonomous(gate.run)
+                        isConfirmingAutonomous = false
+                        if accepted {
+                            wasSent = true
+                            dismiss()
+                        }
+                    }
+                } label: {
+                    Text("run.autonomous.confirm")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(state == .sending || isSending)
+                .accessibilityIdentifier(AccessibilityIdentifier.runAutonomousConfirm.identifier)
+                .accessibilityLabel(AccessibilityIdentifier.runAutonomousConfirm.localizedLabel)
+
+                Button(role: .cancel) {
+                    isConfirmingAutonomous = false
+                } label: {
+                    Text("run.autonomous.keep")
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(state == .sending || isSending)
+                .accessibilityIdentifier(AccessibilityIdentifier.runAutonomousKeep.identifier)
+                .accessibilityLabel(AccessibilityIdentifier.runAutonomousKeep.localizedLabel)
+            } else {
+                Button {
+                    isConfirmingAutonomous = true
+                } label: {
+                    Label {
+                        Text("run.autonomous")
+                    } icon: {
+                        Image(systemName: "bolt.circle")
+                    }
+                }
+                .disabled(isSending)
+                .accessibilityIdentifier(AccessibilityIdentifier.runAutonomous.identifier)
+                .accessibilityLabel(AccessibilityIdentifier.runAutonomous.localizedLabel)
+            }
+
+            if case .failed(let failure)? = state {
+                Label {
+                    ActionFailureText(failure: failure)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle")
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier(AccessibilityIdentifier.runAutonomousState.identifier)
+            }
+        } footer: {
+            Text("run.autonomous.help")
         }
     }
 

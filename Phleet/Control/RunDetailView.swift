@@ -11,6 +11,7 @@ struct RunDetailView: View {
     let runs: RunsModel
     let snapshot: WorkflowRun
 
+    @State private var isConfirmingAutonomous = false
     @State private var isConfirmingCancel = false
     @State private var isConfirmingTerminate = false
     @State private var isConfirmingRestart = false
@@ -50,6 +51,9 @@ struct RunDetailView: View {
             }
 
             if run.isRunning && !hasLeftTheRunningList {
+                if fleet.canGoAutonomous(run) {
+                    autonomousSection
+                }
                 cancelSection
                 terminateSection
             } else if !run.isRunning {
@@ -118,6 +122,75 @@ struct RunDetailView: View {
         hasLeftTheRunningList
             ? String(localized: "run.outcome.noLongerRunning")
             : run.outcome.localizedLabel
+    }
+
+    @ViewBuilder
+    private var autonomousSection: some View {
+        let state = fleet.autonomousState(for: run)
+
+        Section {
+            if state == .requested {
+                Label {
+                    Text("run.autonomous.requested").font(.footnote)
+                } icon: {
+                    Image(systemName: "checkmark.circle")
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier(AccessibilityIdentifier.runAutonomousState.identifier)
+            } else if isConfirmingAutonomous {
+                Button {
+                    Task {
+                        guard await confirmOwner(String(localized: "confirmOwner.reason.autonomous")) else {
+                            return
+                        }
+                        await fleet.goAutonomous(run)
+                        isConfirmingAutonomous = false
+                    }
+                } label: {
+                    Text("run.autonomous.confirm")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(state == .sending)
+                .accessibilityIdentifier(AccessibilityIdentifier.runAutonomousConfirm.identifier)
+                .accessibilityLabel(AccessibilityIdentifier.runAutonomousConfirm.localizedLabel)
+
+                Button(role: .cancel) {
+                    isConfirmingAutonomous = false
+                } label: {
+                    Text("run.autonomous.keep")
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(state == .sending)
+                .accessibilityIdentifier(AccessibilityIdentifier.runAutonomousKeep.identifier)
+                .accessibilityLabel(AccessibilityIdentifier.runAutonomousKeep.localizedLabel)
+            } else {
+                Button {
+                    isConfirmingAutonomous = true
+                } label: {
+                    Label {
+                        Text("run.autonomous")
+                    } icon: {
+                        Image(systemName: "bolt.circle")
+                    }
+                }
+                .accessibilityIdentifier(AccessibilityIdentifier.runAutonomous.identifier)
+                .accessibilityLabel(AccessibilityIdentifier.runAutonomous.localizedLabel)
+            }
+
+            if case .failed(let failure)? = state {
+                Label {
+                    ActionFailureText(failure: failure)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle")
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier(AccessibilityIdentifier.runAutonomousState.identifier)
+            }
+        } footer: {
+            Text("run.autonomous.help")
+        }
     }
 
     @ViewBuilder
