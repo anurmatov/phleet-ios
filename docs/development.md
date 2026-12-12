@@ -146,8 +146,8 @@ at 40×40 the letter read fine and the idea was simply not there. **A concept th
 and counts connected regions of ink rather than trusting the 1024 master to speak for it.
 
 Two numbers worth keeping in mind if the geometry is ever edited. Everything is sized against the
-40×40 rendering, not the 1024 one: at actool's 25.6:1 ratio the agent discs are 6.1 px, the trunk
-5.9 px and the tributaries 3.6 px. And where separate elements must *read* as separate, the gap
+40×40 rendering, not the 1024 one: at actool's 25.6:1 ratio the agent discs are 6.2 px, the trunk
+6.1 px and the tributaries 2.8 px. And where separate elements must *read* as separate, the gap
 between them needs to be at least 2 px at 40×40 — about 51 px at 1024. Gaps thinner than that grey
 out through the downsample and the elements merge, which is a failure the eye does not catch on a
 1024 master.
