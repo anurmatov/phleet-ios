@@ -39,28 +39,19 @@ import zlib
 
 SIZE = 1024
 
-WHITE = (0xFF, 0xFF, 0xFF)
-MARK = (0x11, 0x11, 0x11)
-NODE = (0x22, 0x22, 0x22)
-EDGE = (0xDD, 0xDD, 0xDD)
-GRID = (0xEE, 0xEE, 0xEE)
+MINT_TOP = (0x3E, 0xCF, 0x8E)
+MINT_BOTTOM = (0x28, 0xB8, 0x78)
+MARK = (0x06, 0x28, 0x1A)
 
 # --- geometry -------------------------------------------------------------------------------
-# One canvas unit is one pixel at 1024. Apple's guidance is to keep the mark inside roughly the
-# central 80%; the bounding box below is x[118, 912], y[208, 816].
-#
-# Every number here was chosen against the 40x40 rendering, not the 1024 one. At 25.6:1 the disc
-# diameter is 6.1 px, the trunk 5.9 px and the tributaries 3.6 px — all comfortably above the
-# point where a shape greys out and fragments.
-
-AGENTS = [(196.0, 286.0), (196.0, 512.0), (196.0, 738.0)]
-AGENT_R = 78.0          # the agents themselves
-TRIBUTARY = 92.0        # each agent's path into the junction
-
-JUNCTION = (600.0, 512.0)
-TRUNK_END = (836.0, 512.0)
-TRUNK = 152.0           # deliberately heavier than a tributary: this is the one body, not a fourth path
-
+# Option B proportions. At 40x40 the nodes are 6.2 px across, the lead capsule 6.1 px,
+# and each incoming stroke 2.8 px. The outer strokes enter the capsule tangent to its edges.
+AGENTS = [(236.0, 282.0), (236.0, 512.0), (236.0, 742.0)]
+AGENT_R = 79.0
+TRIBUTARY = 72.0
+JUNCTION = (613.0, 512.0)
+TRUNK_END = (790.0, 512.0)
+TRUNK = 156.0
 
 def clamp01(value: float) -> float:
     return 0.0 if value < 0.0 else (1.0 if value > 1.0 else value)
@@ -76,9 +67,14 @@ def coverage(distance: float) -> float:
 
 
 class Canvas:
-    def __init__(self, size: int, background: tuple[int, int, int]) -> None:
+    def __init__(self, size: int) -> None:
         self.size = size
-        self.pixels = [[float(c) for c in background] for _ in range(size * size)]
+        self.pixels = []
+        # Full bleed: iOS masks the icon, not the artwork.
+        for y in range(size):
+            t = y / (size - 1)
+            row = [top + (bottom - top) * t for top, bottom in zip(MINT_TOP, MINT_BOTTOM)]
+            self.pixels.extend(row.copy() for _ in range(size))
 
     def paint(self, bounds, sdf, colour) -> None:
         """Composite `colour` over the canvas wherever `sdf` reports coverage.
@@ -119,7 +115,7 @@ class Canvas:
 
 
 def sdf_capsule(ax: float, ay: float, bx: float, by: float, half_width: float):
-    """A segment with round caps. Used for the stem, the edges and the accent rule."""
+    """A segment with round caps, used for the lead capsule and short curve segments."""
     dx, dy = bx - ax, by - ay
     length_sq = dx * dx + dy * dy
 
@@ -139,19 +135,35 @@ def sdf_disc(cx: float, cy: float, radius: float):
     return field
 
 
-def render() -> Canvas:
-    canvas = Canvas(SIZE, WHITE)
+def paint_tributary(canvas: Canvas, ax: float, ay: float) -> None:
+    # Horizontal Bézier tangents at the node and at the join make the outer curves an S.
+    # The middle path is the symmetric straight case; all three use the same stroke width.
     jx, jy = JUNCTION
+    entry_y = jy + math.copysign((TRUNK - TRIBUTARY) / 2.0, ay - jy) if ay != jy else jy
+    half_width = TRIBUTARY / 2.0
+    pad = half_width + 1.0
+    x, y = ax, ay
 
-    # Tributaries first. Each agent's path runs into the one junction; drawing them before the
-    # trunk and the agents means the joins are covered rather than showing as seams.
-    for ax, ay in AGENTS:
+    # Short round segments follow the cubic to subpixel precision on the master.
+    for step in range(1, 41):
+        t = step / 40.0
+        u = 1.0 - t
+        nx = u**3 * ax + 3 * u*u*t * 360 + 3 * u*t*t * 495 + t**3 * jx
+        ny = (u**3 + 3 * u*u*t) * ay + (3 * u*t*t + t**3) * entry_y
         canvas.paint(
-            (min(ax, jx) - TRIBUTARY, min(ay, jy) - TRIBUTARY,
-             max(ax, jx) + TRIBUTARY, max(ay, jy) + TRIBUTARY),
-            sdf_capsule(ax, ay, jx, jy, TRIBUTARY / 2.0),
+            (min(x, nx) - pad, min(y, ny) - pad, max(x, nx) + pad, max(y, ny) + pad),
+            sdf_capsule(x, y, nx, ny, half_width),
             MARK,
         )
+        x, y = nx, ny
+
+
+def render() -> Canvas:
+    canvas = Canvas(SIZE)
+    jx, jy = JUNCTION
+
+    for ax, ay in AGENTS:
+        paint_tributary(canvas, ax, ay)
 
     # The trunk: past the junction there is one body, not three.
     canvas.paint(

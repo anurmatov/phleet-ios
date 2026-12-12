@@ -215,7 +215,9 @@ for y in range(height):
     line = rows[y]
     for x in range(width):
         cell = by * judge_size + x * judge_size // width
-        total[cell] += line[x * channels]
+        # In RGB, green separates the deep ink from the mint ground; red alone
+        # would classify the entire new background as ink. Grey fixtures use channel 0.
+        total[cell] += line[x * channels + (1 if channels == 3 else 0)]
         count[cell] += 1
 
 ink = [total[i] // count[i] < 128 for i in range(judge_size * judge_size)]
@@ -317,6 +319,34 @@ self_test() {
     # A valid 1024x1024 opaque PNG that nonetheless falls apart at icon size. Without this the
     # region count is an assertion nobody has ever seen fail.
     expect_fail fragmented       "connected ink region"
+
+    # A blank mint square must not be counted as one connected mark. Use the actual
+    # gradient and encoder so this also catches a threshold on the wrong RGB channel.
+    if ! (
+        scratch="$(mktemp -d)" || exit 1
+        trap 'rm -f "$scratch/Contents.json" "$scratch/AppIcon-1024.png"; rmdir "$scratch"' EXIT
+        cp "$DEFAULT_ICONSET/Contents.json" "$scratch/Contents.json" || exit 1
+        python3 - "$scratch/AppIcon-1024.png" <<'PY' || exit 1
+import pathlib
+import runpy
+import sys
+
+icon = runpy.run_path("scripts/make-app-icon.py")
+size = icon["SIZE"]
+rgb = icon["Canvas"](size).to_rgb_bytes()
+pathlib.Path(sys.argv[1]).write_bytes(icon["encode_png"](rgb, size))
+PY
+        if out="$(inspect "$scratch")" || [[ "$out" != *"0 connected ink region"* ]]; then
+            printf 'NOT OK blank mint background must have zero ink regions: %s\n' "$out" >&2
+            exit 1
+        fi
+        printf 'ok    blank mint background rejected: no ink\n'
+        python3 scripts/make-app-icon.py "$scratch/AppIcon-1024.png" > /dev/null &&
+            cmp "$DEFAULT_ICONSET/AppIcon-1024.png" "$scratch/AppIcon-1024.png"
+    ); then
+        printf 'NOT OK mint threshold or byte-identical regeneration\n' >&2
+        failures=$((failures + 1))
+    fi
 
     if [ "$failures" -ne 0 ]; then
         printf 'check-app-icon.sh --self-test: %d assertion(s) failed\n' "$failures" >&2
