@@ -38,6 +38,9 @@ targets:
         excludes:
           - "Info.plist"
           - "Phleet.entitlements"
+          - "PrivacyInfo.xcprivacy"
+      - path: Phleet/PrivacyInfo.xcprivacy
+        buildPhase: resources
     # Both extensions are embedded in the app. XcodeGen adds the embed phase for an
     # app-extension dependency on its own.
     dependencies:
@@ -71,6 +74,8 @@ targets:
         excludes:
           - "Info.plist"
           - "PhleetWidgets.entitlements"
+      - path: Config/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: Phleet/Glance/GlanceContent.swift
       - path: Phleet/Shortcuts/QuickActions.swift
       - path: Phleet/Credentials/CredentialStore.swift
@@ -112,6 +117,8 @@ targets:
         excludes:
           - "Info.plist"
           - "PhleetShare.entitlements"
+      - path: Config/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: Phleet/Sharing/ShareModel.swift
       - path: Phleet/Support/AccessibilityIdentifier.swift
       - path: Phleet/Shortcuts/QuickActions.swift
