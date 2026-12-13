@@ -18,7 +18,7 @@ final class FleetSmokeTests: XCTestCase {
         let gate = element(in: app, .fleetGate)
         XCTAssertTrue(gate.waitForExistence(timeout: 30), "the waiting gate never appeared")
         XCTAssertTrue(
-            element(in: app, .fleetQuota).exists,
+            element(in: app, .fleetQuota).waitForExistence(timeout: 10),
             "provider quota is not listed"
         )
         XCTAssertTrue(
