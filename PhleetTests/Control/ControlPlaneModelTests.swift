@@ -147,6 +147,44 @@ final class ControlPlaneModelTests: XCTestCase {
         XCTAssertEqual(model.gates.count, 2)
     }
 
+    func testFleetDataIsVisibleWhileQuotasArePendingAndLateQuotasDoNotRestoreARemovedGate() async throws {
+        let api = try makeAPI()
+        let expectedQuotas = try ControlFixture.providerQuotas()
+        let model = makeModel(api)
+        var resumeQuotas: CheckedContinuation<[ProviderQuota], Error>?
+        api.onProviderQuotas = {
+            try await withCheckedThrowingContinuation { resumeQuotas = $0 }
+        }
+
+        let refreshTask = Task { await model.refresh() }
+        for _ in 0..<FakeFleetAPI.maxGateYields where resumeQuotas == nil {
+            await Task.yield()
+        }
+        let pending = try XCTUnwrap(resumeQuotas, "providerQuotas never started")
+
+        // Fleet data and current status are published before awaiting quotas.
+        XCTAssertEqual(model.status, .current(isLive: false))
+        XCTAssertEqual(model.agents.map(\.agentName), ["planner", "builder", "reviewer", "spare"])
+        XCTAssertEqual(model.gates.map(\.signal.name), ["design-approval", "merge-approval"])
+        XCTAssertTrue(model.quotas.isEmpty)
+
+        // A live frame removes waiting gates while the quota read is still in flight.
+        let frame = try XCTUnwrap(
+            try ControlLiveFrame.decode(text: ControlFixture.text("live-workflows"))
+        )
+        model.apply(.frame(frame))
+        XCTAssertTrue(model.gates.isEmpty)
+        XCTAssertEqual(model.status, .current(isLive: true))
+
+        // Completing quotas updates quotas without restoring the removed gates or clearing live state.
+        pending.resume(returning: expectedQuotas)
+        await refreshTask.value
+
+        XCTAssertEqual(model.quotas, expectedQuotas)
+        XCTAssertTrue(model.gates.isEmpty, "completing quotas must not restore a gate removed by a live frame")
+        XCTAssertEqual(model.status, .current(isLive: true))
+    }
+
     // MARK: - The live socket
 
     func testALiveAgentFrameUpdatesThatAgentAndMarksTheFleetLive() async throws {

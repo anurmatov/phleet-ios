@@ -38,6 +38,7 @@ final class FakeControlAPI: ControlAPIClient {
     private(set) var connections: [ControlConnection] = []
 
     var onAgents: (() async throws -> [FleetAgent])?
+    var onProviderQuotas: (() async throws -> [ProviderQuota])?
     var onRevoke: (() async throws -> Void)?
     var onMint: (() async throws -> MintTokenResponse)?
 
@@ -205,6 +206,7 @@ final class FakeControlAPI: ControlAPIClient {
     func providerQuotas(_ connection: ControlConnection) async throws -> [ProviderQuota] {
         record(.providerQuotas, connection)
         try refuseIfAsked(connection)
+        if let onProviderQuotas { return try await onProviderQuotas() }
         return try providerQuotasResult.get()
     }
 

@@ -335,27 +335,12 @@ final class ControlPlaneModel {
             let agents = try await api.agents(connection)
             let runs = try await api.workflows(connection)
 
-            // Best-effort read: an older orchestrator (404) or transient error must not fail the
-            // fleet status or block agents, runs, or gates from updating.
-            var refreshedQuotas: [ProviderQuota]?
-            do {
-                refreshedQuotas = try await api.providerQuotas(connection)
-            } catch ControlAPIError.refused(status: 404, message: _) {
-                refreshedQuotas = []
-            } catch {
-                if Task.isCancelled { return }
-            }
-
-            guard !Task.isCancelled else { return }
             self.registry = registry
             self.agentsByName = Dictionary(
                 agents.map { ($0.agentName, $0) },
                 uniquingKeysWith: { _, latest in latest }
             )
             applyRuns(runs)
-            if let refreshedQuotas {
-                self.quotas = refreshedQuotas
-            }
             lastUpdated = now()
             status = .current(isLive: isLive)
         } catch {
@@ -363,6 +348,21 @@ final class ControlPlaneModel {
             // leave "unreachable" on screen for a fleet that was merely backgrounded.
             guard !Task.isCancelled else { return }
             status = .failed(Self.failure(for: error))
+            return
+        }
+
+        // Best-effort read: run after fleet state is published so a slow or failing quota read
+        // never blocks agents, runs, or gates, and never overwrites live frames arriving while
+        // quotas are in flight.
+        do {
+            let quotas = try await api.providerQuotas(connection)
+            guard !Task.isCancelled else { return }
+            self.quotas = quotas
+        } catch ControlAPIError.refused(status: 404, message: _) {
+            guard !Task.isCancelled else { return }
+            self.quotas = []
+        } catch {
+            // Keep prior snapshots on transient errors; status remains .current.
         }
     }
 

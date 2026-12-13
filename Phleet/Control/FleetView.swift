@@ -153,7 +153,7 @@ struct FleetView: View {
         let quotas = model.quotas.filter { ListSearch.matches($0, query: query) }
         if !quotas.isEmpty {
             Section {
-                let referenceDate = model.lastUpdated ?? Date()
+                let referenceDate = Date()
                 ForEach(quotas) { quota in
                     ProviderQuotaRow(quota: quota, now: referenceDate)
                         .accessibilityIdentifier(AccessibilityIdentifier.fleetQuota.identifier)
