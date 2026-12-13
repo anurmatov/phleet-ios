@@ -47,6 +47,12 @@ struct ControlConnectionView: View {
                 }
 
                 signOutSection
+
+                Section {
+                    AboutLinks()
+                } header: {
+                    Text("about.title")
+                }
             }
             .navigationTitle(Text("connection.title"))
             .navigationBarTitleDisplayMode(.inline)

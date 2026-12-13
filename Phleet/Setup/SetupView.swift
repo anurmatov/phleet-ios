@@ -12,6 +12,7 @@ struct SetupView: View {
 
     @State private var model: SetupModel?
     @State private var isScanning = false
+    @State private var isShowingDemo = false
 
     var body: some View {
         ScrollView {
@@ -25,6 +26,11 @@ struct SetupView: View {
                 if let model {
                     content(model)
                 }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    AboutLinks()
+                }
+                .font(.footnote)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
@@ -37,6 +43,9 @@ struct SetupView: View {
                 },
                 cancel: { isScanning = false }
             )
+        }
+        .fullScreenCover(isPresented: $isShowingDemo) {
+            DemoPreview { isShowingDemo = false }
         }
         .onAppear {
             if model == nil {
@@ -70,6 +79,10 @@ struct SetupView: View {
             scanButton(model)
 
             pasteButton(model)
+
+            Button("demo.preview") { isShowingDemo = true }
+                .buttonStyle(.bordered)
+                .disabled(model.isConnecting)
 
             if let code = model.code {
                 scanned(code)

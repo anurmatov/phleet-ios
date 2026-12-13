@@ -1917,6 +1917,61 @@
         }
       }
     },
+    "about.phoneSetup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phone setup guide"
+          }
+        }
+      }
+    },
+    "about.privacy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy Policy"
+          }
+        }
+      }
+    },
+    "about.source" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub repository"
+          }
+        }
+      }
+    },
+    "about.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About"
+          }
+        }
+      }
+    },
+    "about.website" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phleet website"
+          }
+        }
+      }
+    },
     "action.failure.accessDenied" : {
       "comment" : "The access proxy refused an action request.",
       "extractionState" : "manual",
@@ -3797,6 +3852,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stopping…"
+          }
+        }
+      }
+    },
+    "demo.connect" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect server"
+          }
+        }
+      }
+    },
+    "demo.offline" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline demo"
+          }
+        }
+      }
+    },
+    "demo.preview" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview demo"
           }
         }
       }
@@ -6614,7 +6702,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "On the dashboard, open Credentials → Devices → Connect a phone, and scan the code it shows. One code signs this phone in for Fleet, Runs and Chat."
+            "value" : "On the dashboard, open Credentials → Devices → Connect a phone, and scan the code it shows. Your phone must be able to reach the server over HTTPS. Keep it private with Tailscale HTTPS, or use an HTTPS reverse proxy or tunnel."
           }
         }
       }

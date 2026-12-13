@@ -10,3 +10,4 @@ struct Example {
 }
 
 Relative links and plain prose are fine: see docs/development.md for the toolchain pins.
+let publicSite = "https://phleet.org"

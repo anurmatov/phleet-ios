@@ -23,7 +23,7 @@ cd "$REPO_ROOT"
 PRIVATE_KEY_PATTERN="BE""GIN [A-Z ]*PRIVATE KEY"
 
 SIGNING_EXTENSIONS="p8 p12 cer certSigningRequest mobileprovision pem key"
-ALLOWED_HOSTS="github.com docs.github.com developer.apple.com"
+ALLOWED_HOSTS="github.com docs.github.com developer.apple.com phleet.org"
 BUILD_GATE_FILE="Phleet/Configuration/ServerProfileResolution.swift"
 
 findings=0
