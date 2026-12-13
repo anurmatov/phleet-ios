@@ -662,6 +662,30 @@ final class ScriptedControlBackend: ControlAPIClient, ControlLiveStream, AgentLo
         ]
     }
 
+    func providerQuotas(_ connection: ControlConnection) async throws -> [ProviderQuota] {
+        let now = Date()
+        return [
+            ProviderQuota(
+                provider: "claude",
+                status: .ok,
+                plan: "pro",
+                windows: [
+                    ProviderQuotaWindow(
+                        kind: "five_hour",
+                        usedPercent: 29,
+                        resetsAt: now.addingTimeInterval(2 * 3_600 + 10 * 60)
+                    ),
+                    ProviderQuotaWindow(
+                        kind: "seven_day",
+                        usedPercent: 8,
+                        resetsAt: now.addingTimeInterval(3 * 86_400)
+                    )
+                ],
+                observedAt: now.addingTimeInterval(-5 * 60)
+            )
+        ]
+    }
+
     func sendSignal(
         _ connection: ControlConnection,
         namespace: String,

@@ -973,6 +973,18 @@
         }
       }
     },
+    "a11y.fleet.quota" : {
+      "comment" : "Spoken label for a provider rate-limit quota row.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provider quota"
+          }
+        }
+      }
+    },
     "a11y.fleet.status" : {
       "comment" : "Spoken label for the fleet status line.",
       "extractionState" : "manual",
@@ -4465,6 +4477,18 @@
         }
       }
     },
+    "fleet.quotas.title" : {
+      "comment" : "Section heading for provider rate-limit quotas.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provider Quotas"
+          }
+        }
+      }
+    },
     "fleet.search.empty" : {
       "comment" : "Shown in a section of the fleet screen when the search matches nothing in it.",
       "extractionState" : "manual",
@@ -5443,6 +5467,186 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Turn on notifications"
+          }
+        }
+      }
+    },
+    "quota.asOf %@" : {
+      "comment" : "Snapshot age caption for a provider quota, e.g. as of 12m ago.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "as of %@ ago"
+          }
+        }
+      }
+    },
+    "quota.refreshesIn %@" : {
+      "comment" : "Countdown until a quota window resets, e.g. Refreshes in 2h 5m.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refreshes in %@"
+          }
+        }
+      }
+    },
+    "quota.remaining %lld" : {
+      "comment" : "Percentage of quota remaining in a window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%% left"
+          }
+        }
+      }
+    },
+    "quota.resetPassed" : {
+      "comment" : "Shown when a quota window reset timestamp is in the past.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset time passed"
+          }
+        }
+      }
+    },
+    "quota.status.limited" : {
+      "comment" : "Status label for a provider that has hit its rate limit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rate limited"
+          }
+        }
+      }
+    },
+    "quota.status.ok" : {
+      "comment" : "Status label for a provider with healthy remaining quota.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
+    "quota.status.unknown" : {
+      "comment" : "Status label when a provider quota status is missing or unrecognised.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        }
+      }
+    },
+    "quota.status.warning" : {
+      "comment" : "Status label for a provider nearing its rate limit.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Near limit"
+          }
+        }
+      }
+    },
+    "quota.window.fiveHour" : {
+      "comment" : "Label for a 5-hour rate-limit window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5-hour"
+          }
+        }
+      }
+    },
+    "quota.window.limit" : {
+      "comment" : "Label for a generic rate-limit window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limit"
+          }
+        }
+      }
+    },
+    "quota.window.primary" : {
+      "comment" : "Label for a primary rate-limit window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary"
+          }
+        }
+      }
+    },
+    "quota.window.secondary" : {
+      "comment" : "Label for a secondary rate-limit window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secondary"
+          }
+        }
+      }
+    },
+    "quota.window.sevenDay" : {
+      "comment" : "Label for a weekly rate-limit window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weekly"
+          }
+        }
+      }
+    },
+    "quota.window.sevenDayOpus" : {
+      "comment" : "Label for a weekly Opus rate-limit window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weekly (Opus)"
+          }
+        }
+      }
+    },
+    "quota.window.sevenDaySonnet" : {
+      "comment" : "Label for a weekly Sonnet rate-limit window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weekly (Sonnet)"
           }
         }
       }

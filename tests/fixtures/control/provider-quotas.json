@@ -1,0 +1,43 @@
+[
+  {
+    "provider": "claude",
+    "status": "ok",
+    "plan": null,
+    "windows": [
+      { "kind": "five_hour", "usedPercent": 29, "resetsAt": "2026-12-13T19:10:00Z" },
+      { "kind": "seven_day", "usedPercent": 2, "resetsAt": "2026-12-17T16:00:00Z" }
+    ],
+    "observedAt": "2026-12-13T18:45:00Z",
+    "futureField": { "nested": true }
+  },
+  {
+    "provider": "codex",
+    "status": "warning",
+    "plan": "plus",
+    "windows": [
+      { "kind": "primary", "usedPercent": 85.4, "resetsAt": "2026-12-13T20:00:00Z" },
+      { "usedPercent": 50 }
+    ],
+    "observedAt": "2026-12-13T18:40:00.1234567+00:00"
+  },
+  {
+    "provider": "gemini",
+    "status": "limited",
+    "plan": "standard",
+    "windows": [
+      { "kind": "limit", "usedPercent": null, "resetsAt": null }
+    ],
+    "observedAt": "2026-12-13T18:30:00Z"
+  },
+  {
+    "provider": "novel_provider",
+    "status": "throttled",
+    "plan": "  ",
+    "windows": [],
+    "observedAt": "not-a-timestamp"
+  },
+  {
+    "status": "ok",
+    "windows": []
+  }
+]

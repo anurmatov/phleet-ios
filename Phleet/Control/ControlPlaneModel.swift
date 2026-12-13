@@ -212,6 +212,7 @@ final class ControlPlaneModel {
     private var agentsByName: [String: FleetAgent] = [:]
     private(set) var runs: [WorkflowRun] = []
     private(set) var registry: [String: [SignalDefinition]] = [:]
+    private(set) var quotas: [ProviderQuota] = []
 
     /// Gates this device has answered and the orchestrator still lists.
     ///
@@ -347,6 +348,21 @@ final class ControlPlaneModel {
             // leave "unreachable" on screen for a fleet that was merely backgrounded.
             guard !Task.isCancelled else { return }
             status = .failed(Self.failure(for: error))
+            return
+        }
+
+        // Best-effort read: run after fleet state is published so a slow or failing quota read
+        // never blocks agents, runs, or gates, and never overwrites live frames arriving while
+        // quotas are in flight.
+        do {
+            let quotas = try await api.providerQuotas(connection)
+            guard !Task.isCancelled else { return }
+            self.quotas = quotas
+        } catch ControlAPIError.refused(status: 404, message: _) {
+            guard !Task.isCancelled else { return }
+            self.quotas = []
+        } catch {
+            // Keep prior snapshots on transient errors; status remains .current.
         }
     }
 

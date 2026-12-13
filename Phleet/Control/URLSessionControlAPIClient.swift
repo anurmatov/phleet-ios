@@ -97,6 +97,17 @@ final class URLSessionControlAPIClient: ControlAPIClient {
         return registry.mapValues { $0.items }
     }
 
+    func providerQuotas(_ connection: ControlConnection) async throws -> [ProviderQuota] {
+        let request = try ControlRequest.make(
+            connection: connection,
+            method: "GET",
+            percentEncodedPath: ControlRequest.providerQuotasPath
+        )
+        let data = try await perform(request)
+        let list: LossyList<ProviderQuota> = try Self.decode(data, decoder)
+        return list.items
+    }
+
     func sendSignal(
         _ connection: ControlConnection,
         namespace: String,

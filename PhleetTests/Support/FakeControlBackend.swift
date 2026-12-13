@@ -10,6 +10,7 @@ final class FakeControlAPI: ControlAPIClient {
         case agents
         case workflows
         case signalRegistry
+        case providerQuotas
         case sendSignal(namespace: String, workflowId: String, body: SignalRequestBody)
         case agentAction(agentName: String, action: AgentAction, newSession: Bool = false)
         case closedRuns(hours: Int)
@@ -37,12 +38,14 @@ final class FakeControlAPI: ControlAPIClient {
     private(set) var connections: [ControlConnection] = []
 
     var onAgents: (() async throws -> [FleetAgent])?
+    var onProviderQuotas: (() async throws -> [ProviderQuota])?
     var onRevoke: (() async throws -> Void)?
     var onMint: (() async throws -> MintTokenResponse)?
 
     var agentsResult: Result<[FleetAgent], Error> = .success([])
     var workflowsResult: Result<[WorkflowRun], Error> = .success([])
     var registryResult: Result<[String: [SignalDefinition]], Error> = .success([:])
+    var providerQuotasResult: Result<[ProviderQuota], Error> = .success([])
     var signalResult: Result<Void, Error> = .success(())
     var agentActionResult: Result<Void, Error> = .success(())
     var closedResult: Result<[WorkflowRun], Error> = .success([])
@@ -198,6 +201,13 @@ final class FakeControlAPI: ControlAPIClient {
         calls.append(.signalRegistry)
         connections.append(connection)
         return try registryResult.get()
+    }
+
+    func providerQuotas(_ connection: ControlConnection) async throws -> [ProviderQuota] {
+        record(.providerQuotas, connection)
+        try refuseIfAsked(connection)
+        if let onProviderQuotas { return try await onProviderQuotas() }
+        return try providerQuotasResult.get()
     }
 
     func sendSignal(

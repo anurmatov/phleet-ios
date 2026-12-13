@@ -81,6 +81,78 @@ final class ControlRenderingTests: XCTestCase {
         }
     }
 
+    func testAProviderQuotaRowRendersInEveryState() {
+        let reference = Date(timeIntervalSince1970: 1_700_000_000)
+        let snapshots: [(String, ProviderQuota)] = [
+            (
+                "ok",
+                ProviderQuota(
+                    provider: "claude",
+                    status: .ok,
+                    plan: "pro",
+                    windows: [
+                        ProviderQuotaWindow(
+                            kind: "five_hour",
+                            usedPercent: 29,
+                            resetsAt: reference.addingTimeInterval(2 * 3_600 + 10 * 60)
+                        ),
+                        ProviderQuotaWindow(
+                            kind: "seven_day_sonnet",
+                            usedPercent: 12,
+                            resetsAt: reference.addingTimeInterval(3 * 86_400)
+                        )
+                    ],
+                    observedAt: reference.addingTimeInterval(-45)
+                )
+            ),
+            (
+                "warning",
+                ProviderQuota(
+                    provider: "codex",
+                    status: .warning,
+                    plan: "plus",
+                    windows: [
+                        ProviderQuotaWindow(
+                            kind: "primary",
+                            usedPercent: 80,
+                            resetsAt: reference.addingTimeInterval(-60)
+                        )
+                    ],
+                    observedAt: reference.addingTimeInterval(-12 * 60)
+                )
+            ),
+            (
+                "limited-null-fields",
+                ProviderQuota(
+                    provider: "gemini",
+                    status: .limited,
+                    plan: nil,
+                    windows: [
+                        ProviderQuotaWindow(kind: "limit", usedPercent: nil, resetsAt: nil)
+                    ],
+                    observedAt: nil
+                )
+            ),
+            (
+                "unknown-empty",
+                ProviderQuota(
+                    provider: "custom_provider",
+                    status: .unknown("throttled"),
+                    plan: nil,
+                    windows: [],
+                    observedAt: reference.addingTimeInterval(-3 * 3_600)
+                )
+            )
+        ]
+
+        for (label, quota) in snapshots {
+            assertRenders(
+                ProviderQuotaRow(quota: quota, now: reference),
+                "a provider quota row (\(label))"
+            )
+        }
+    }
+
     func testTheStatusAndUpdatedLinesRender() {
         assertRenders(
             FleetStatusRow(symbolName: "wifi.slash", messageKey: "fleet.status.unreachable"),
@@ -287,5 +359,24 @@ final class ControlRenderingTests: XCTestCase {
             effectiveStatus: "busy"
         )
         XCTAssertEqual(AgentRow.spokenLabel(for: agent), "Builder. Working. Implement the change")
+
+        let reference = Date(timeIntervalSince1970: 1_700_000_000)
+        let quota = ProviderQuota(
+            provider: "claude",
+            status: .ok,
+            plan: "pro",
+            windows: [
+                ProviderQuotaWindow(
+                    kind: "five_hour",
+                    usedPercent: 29,
+                    resetsAt: reference.addingTimeInterval(2 * 3_600 + 5 * 60)
+                )
+            ],
+            observedAt: reference.addingTimeInterval(-12 * 60)
+        )
+        XCTAssertEqual(
+            ProviderQuotaRow.spokenLabel(for: quota, now: reference),
+            "Claude (pro). OK. 5-hour, 71% left, Refreshes in 2h 5m. as of 12m ago"
+        )
     }
 }

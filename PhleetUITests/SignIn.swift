@@ -36,8 +36,20 @@ enum SignIn {
         )
         connect.tap()
 
+        // Wait for signed-in fleet content. At accessibility text sizes, sections above Agents
+        // (Needs you and Provider Quotas) push `.fleetAgent` below SwiftUI's lazy List fold, so
+        // accept either `.fleetGate` or `.fleetAgent` as proof the initial refresh completed.
+        let fleetContent = app.descendants(matching: .any)
+            .matching(
+                NSPredicate(
+                    format: "identifier == %@ OR identifier == %@",
+                    AccessibilityIdentifier.fleetGate.identifier,
+                    AccessibilityIdentifier.fleetAgent.identifier
+                )
+            )
+            .firstMatch
         XCTAssertTrue(
-            element(in: app, .fleetAgent).waitForExistence(timeout: 30),
+            fleetContent.waitForExistence(timeout: 30),
             "the fleet never appeared after signing in",
             file: file,
             line: line

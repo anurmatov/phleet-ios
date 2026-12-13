@@ -53,6 +53,7 @@ enum AccessibilityIdentifier: String, CaseIterable {
     case fleetStatus = "fleet.status"
     case fleetNoGates = "fleet.noGates"
     case fleetGate = "fleet.gate"
+    case fleetQuota = "fleet.quota"
     case fleetNoAgents = "fleet.noAgents"
     case fleetAgent = "fleet.agent"
     case fleetUpdated = "fleet.updated"

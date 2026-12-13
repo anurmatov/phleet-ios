@@ -59,7 +59,7 @@ final class ControlPlaneModelTests: XCTestCase {
         let model = makeModel(api)
         await model.refresh()
 
-        XCTAssertEqual(api.calls, [.signalRegistry, .agents, .workflows])
+        XCTAssertEqual(api.calls, [.signalRegistry, .agents, .workflows, .providerQuotas])
         XCTAssertTrue(api.connections.allSatisfy { $0 == .fixture })
     }
 
@@ -102,6 +102,87 @@ final class ControlPlaneModelTests: XCTestCase {
 
         XCTAssertNil(model.agent(named: "spare"), "agents are replaced on a read, not merged")
         XCTAssertEqual(model.agents.count, 3)
+    }
+
+    func testARefreshLoadsProviderQuotas() async throws {
+        let api = try makeAPI()
+        api.providerQuotasResult = .success(try ControlFixture.providerQuotas())
+        let model = makeModel(api)
+
+        await model.refresh()
+
+        XCTAssertEqual(model.status, .current(isLive: false))
+        XCTAssertEqual(model.quotas.map(\.provider), ["claude", "codex", "gemini", "novel_provider"])
+    }
+
+    func testA404QuotaEndpointClearsQuotasAndKeepsFleetCurrent() async throws {
+        let api = try makeAPI()
+        api.providerQuotasResult = .success(try ControlFixture.providerQuotas())
+        let model = makeModel(api)
+        await model.refresh()
+        XCTAssertEqual(model.quotas.count, 4)
+
+        api.providerQuotasResult = .failure(ControlAPIError.refused(status: 404, message: nil))
+        await model.refresh()
+
+        XCTAssertEqual(model.status, .current(isLive: false))
+        XCTAssertTrue(model.quotas.isEmpty)
+        XCTAssertEqual(model.agents.count, 4)
+        XCTAssertEqual(model.gates.count, 2)
+    }
+
+    func testATransientQuotaErrorPreservesQuotasAndKeepsFleetCurrent() async throws {
+        let api = try makeAPI()
+        api.providerQuotasResult = .success(try ControlFixture.providerQuotas())
+        let model = makeModel(api)
+        await model.refresh()
+        XCTAssertEqual(model.quotas.count, 4)
+
+        api.providerQuotasResult = .failure(ControlAPIError.transport("timeout"))
+        await model.refresh()
+
+        XCTAssertEqual(model.status, .current(isLive: false))
+        XCTAssertEqual(model.quotas.count, 4, "a transient quota error keeps prior snapshots on screen")
+        XCTAssertEqual(model.agents.count, 4)
+        XCTAssertEqual(model.gates.count, 2)
+    }
+
+    func testFleetDataIsVisibleWhileQuotasArePendingAndLateQuotasDoNotRestoreARemovedGate() async throws {
+        let api = try makeAPI()
+        let expectedQuotas = try ControlFixture.providerQuotas()
+        let model = makeModel(api)
+        var resumeQuotas: CheckedContinuation<[ProviderQuota], Error>?
+        api.onProviderQuotas = {
+            try await withCheckedThrowingContinuation { resumeQuotas = $0 }
+        }
+
+        let refreshTask = Task { await model.refresh() }
+        for _ in 0..<FakeFleetAPI.maxGateYields where resumeQuotas == nil {
+            await Task.yield()
+        }
+        let pending = try XCTUnwrap(resumeQuotas, "providerQuotas never started")
+
+        // Fleet data and current status are published before awaiting quotas.
+        XCTAssertEqual(model.status, .current(isLive: false))
+        XCTAssertEqual(model.agents.map(\.agentName), ["planner", "builder", "reviewer", "spare"])
+        XCTAssertEqual(model.gates.map(\.signal.name), ["design-approval", "merge-approval"])
+        XCTAssertTrue(model.quotas.isEmpty)
+
+        // A live frame removes waiting gates while the quota read is still in flight.
+        let frame = try XCTUnwrap(
+            try ControlLiveFrame.decode(text: ControlFixture.text("live-workflows"))
+        )
+        model.apply(.frame(frame))
+        XCTAssertTrue(model.gates.isEmpty)
+        XCTAssertEqual(model.status, .current(isLive: true))
+
+        // Completing quotas updates quotas without restoring the removed gates or clearing live state.
+        pending.resume(returning: expectedQuotas)
+        await refreshTask.value
+
+        XCTAssertEqual(model.quotas, expectedQuotas)
+        XCTAssertTrue(model.gates.isEmpty, "completing quotas must not restore a gate removed by a live frame")
+        XCTAssertEqual(model.status, .current(isLive: true))
     }
 
     // MARK: - The live socket

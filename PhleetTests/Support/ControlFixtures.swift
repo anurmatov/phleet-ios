@@ -67,6 +67,12 @@ enum ControlFixture {
             .decode([String: LossyList<SignalDefinition>].self, from: data("signals"))
             .mapValues { $0.items }
     }
+
+    static func providerQuotas() throws -> [ProviderQuota] {
+        try JSONDecoder()
+            .decode(LossyList<ProviderQuota>.self, from: data("provider-quotas"))
+            .items
+    }
 }
 
 extension ControlConnection {
