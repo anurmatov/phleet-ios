@@ -212,6 +212,7 @@ final class ControlPlaneModel {
     private var agentsByName: [String: FleetAgent] = [:]
     private(set) var runs: [WorkflowRun] = []
     private(set) var registry: [String: [SignalDefinition]] = [:]
+    private(set) var quotas: [ProviderQuota] = []
 
     /// Gates this device has answered and the orchestrator still lists.
     ///
@@ -334,12 +335,27 @@ final class ControlPlaneModel {
             let agents = try await api.agents(connection)
             let runs = try await api.workflows(connection)
 
+            // Best-effort read: an older orchestrator (404) or transient error must not fail the
+            // fleet status or block agents, runs, or gates from updating.
+            var refreshedQuotas: [ProviderQuota]?
+            do {
+                refreshedQuotas = try await api.providerQuotas(connection)
+            } catch ControlAPIError.refused(status: 404, message: _) {
+                refreshedQuotas = []
+            } catch {
+                if Task.isCancelled { return }
+            }
+
+            guard !Task.isCancelled else { return }
             self.registry = registry
             self.agentsByName = Dictionary(
                 agents.map { ($0.agentName, $0) },
                 uniquingKeysWith: { _, latest in latest }
             )
             applyRuns(runs)
+            if let refreshedQuotas {
+                self.quotas = refreshedQuotas
+            }
             lastUpdated = now()
             status = .current(isLive: isLive)
         } catch {

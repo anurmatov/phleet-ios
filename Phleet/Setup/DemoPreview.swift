@@ -16,6 +16,26 @@ struct DemoPreview: View {
         workflowId: "Sample release review", runId: "demo",
         workflowType: "Review", namespace: "demo", status: "Completed"
     )
+    private static func sampleQuota(now: Date) -> ProviderQuota {
+        ProviderQuota(
+            provider: "claude",
+            status: .ok,
+            plan: "pro",
+            windows: [
+                ProviderQuotaWindow(
+                    kind: "five_hour",
+                    usedPercent: 28,
+                    resetsAt: now.addingTimeInterval(2 * 3_600 + 15 * 60)
+                ),
+                ProviderQuotaWindow(
+                    kind: "seven_day",
+                    usedPercent: 12,
+                    resetsAt: now.addingTimeInterval(4 * 86_400)
+                )
+            ],
+            observedAt: now.addingTimeInterval(-3 * 60)
+        )
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -32,8 +52,18 @@ struct DemoPreview: View {
             TabView {
                 NavigationStack {
                     List {
-                        AgentRow(agent: Self.planner)
-                        AgentRow(agent: Self.reviewer)
+                        let now = Date()
+                        Section {
+                            ProviderQuotaRow(quota: Self.sampleQuota(now: now), now: now)
+                        } header: {
+                            Text("fleet.quotas.title")
+                        }
+                        Section {
+                            AgentRow(agent: Self.planner)
+                            AgentRow(agent: Self.reviewer)
+                        } header: {
+                            Text("fleet.agents.title")
+                        }
                     }
                     .navigationTitle(Text("tab.fleet"))
                 }

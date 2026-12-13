@@ -59,7 +59,7 @@ final class ControlPlaneModelTests: XCTestCase {
         let model = makeModel(api)
         await model.refresh()
 
-        XCTAssertEqual(api.calls, [.signalRegistry, .agents, .workflows])
+        XCTAssertEqual(api.calls, [.signalRegistry, .agents, .workflows, .providerQuotas])
         XCTAssertTrue(api.connections.allSatisfy { $0 == .fixture })
     }
 
@@ -102,6 +102,49 @@ final class ControlPlaneModelTests: XCTestCase {
 
         XCTAssertNil(model.agent(named: "spare"), "agents are replaced on a read, not merged")
         XCTAssertEqual(model.agents.count, 3)
+    }
+
+    func testARefreshLoadsProviderQuotas() async throws {
+        let api = try makeAPI()
+        api.providerQuotasResult = .success(try ControlFixture.providerQuotas())
+        let model = makeModel(api)
+
+        await model.refresh()
+
+        XCTAssertEqual(model.status, .current(isLive: false))
+        XCTAssertEqual(model.quotas.map(\.provider), ["claude", "codex", "gemini", "novel_provider"])
+    }
+
+    func testA404QuotaEndpointClearsQuotasAndKeepsFleetCurrent() async throws {
+        let api = try makeAPI()
+        api.providerQuotasResult = .success(try ControlFixture.providerQuotas())
+        let model = makeModel(api)
+        await model.refresh()
+        XCTAssertEqual(model.quotas.count, 4)
+
+        api.providerQuotasResult = .failure(ControlAPIError.refused(status: 404, message: nil))
+        await model.refresh()
+
+        XCTAssertEqual(model.status, .current(isLive: false))
+        XCTAssertTrue(model.quotas.isEmpty)
+        XCTAssertEqual(model.agents.count, 4)
+        XCTAssertEqual(model.gates.count, 2)
+    }
+
+    func testATransientQuotaErrorPreservesQuotasAndKeepsFleetCurrent() async throws {
+        let api = try makeAPI()
+        api.providerQuotasResult = .success(try ControlFixture.providerQuotas())
+        let model = makeModel(api)
+        await model.refresh()
+        XCTAssertEqual(model.quotas.count, 4)
+
+        api.providerQuotasResult = .failure(ControlAPIError.transport("timeout"))
+        await model.refresh()
+
+        XCTAssertEqual(model.status, .current(isLive: false))
+        XCTAssertEqual(model.quotas.count, 4, "a transient quota error keeps prior snapshots on screen")
+        XCTAssertEqual(model.agents.count, 4)
+        XCTAssertEqual(model.gates.count, 2)
     }
 
     // MARK: - The live socket

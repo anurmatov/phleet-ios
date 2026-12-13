@@ -867,3 +867,139 @@ extension MemoryDocument: Decodable {
         )
     }
 }
+
+// MARK: - Provider quotas
+
+/// How close a cloud provider's subscription is to its rate limit.
+///
+/// Unrecognised values are preserved verbatim rather than treated as healthy.
+enum ProviderQuotaStatus: Hashable, Sendable {
+    case ok
+    case warning
+    case limited
+    case unknown(String)
+
+    static func parse(_ raw: String?) -> ProviderQuotaStatus {
+        let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed.lowercased() {
+        case "ok": return .ok
+        case "warning": return .warning
+        case "limited": return .limited
+        default: return .unknown(trimmed)
+        }
+    }
+}
+
+/// One rate-limit window reported by `GET /api/setup/providers/quota`.
+struct ProviderQuotaWindow: Hashable, Sendable, Identifiable {
+    let kind: String
+    let usedPercent: Double?
+    let resetsAt: Date?
+
+    var id: String { kind }
+
+    /// Remaining share in `0...100`, rounded from `100 - usedPercent`, or `nil` when absent
+    /// or non-finite.
+    var remainingPercent: Int? {
+        guard let usedPercent, usedPercent.isFinite else { return nil }
+        let clamped = min(100.0, max(0.0, (100.0 - usedPercent).rounded()))
+        return Int(clamped)
+    }
+
+    init(kind: String, usedPercent: Double? = nil, resetsAt: Date? = nil) {
+        self.kind = kind
+        self.usedPercent = usedPercent
+        self.resetsAt = resetsAt
+    }
+}
+
+extension ProviderQuotaWindow: Decodable {
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, usedPercent, resetsAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try container.decode(String.self, forKey: .kind)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !kind.isEmpty else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .kind,
+                in: container,
+                debugDescription: "a quota window needs a kind"
+            )
+        }
+        let used = container.lenient(Double.self, .usedPercent).flatMap { $0.isFinite ? $0 : nil }
+        self.init(
+            kind: kind,
+            usedPercent: used,
+            resetsAt: container.lenient(String.self, .resetsAt).flatMap(ControlTimestamp.parse)
+        )
+    }
+}
+
+/// One cloud provider's latest rate-limit snapshot, as agents reported it on heartbeats.
+struct ProviderQuota: Hashable, Sendable, Identifiable {
+    let provider: String
+    let status: ProviderQuotaStatus
+    let plan: String?
+    let windows: [ProviderQuotaWindow]
+    let observedAt: Date?
+
+    var id: String { provider }
+
+    /// The plan name when non-blank, `nil` otherwise.
+    var trimmedPlan: String? {
+        guard let plan = plan?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !plan.isEmpty
+        else { return nil }
+        return plan
+    }
+
+    /// Lowest remaining percentage across all windows that report one.
+    var lowestRemainingPercent: Int? {
+        windows.compactMap(\.remainingPercent).min()
+    }
+
+    init(
+        provider: String,
+        status: ProviderQuotaStatus = .ok,
+        plan: String? = nil,
+        windows: [ProviderQuotaWindow] = [],
+        observedAt: Date? = nil
+    ) {
+        self.provider = provider
+        self.status = status
+        self.plan = plan
+        self.windows = windows
+        self.observedAt = observedAt
+    }
+}
+
+extension ProviderQuota: Decodable {
+
+    private enum CodingKeys: String, CodingKey {
+        case provider, status, plan, windows, observedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let provider = try container.decode(String.self, forKey: .provider)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !provider.isEmpty else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .provider,
+                in: container,
+                debugDescription: "a provider quota needs a provider name"
+            )
+        }
+        self.init(
+            provider: provider,
+            status: ProviderQuotaStatus.parse(container.lenient(String.self, .status)),
+            plan: container.lenient(String.self, .plan),
+            windows: container.lenient(LossyList<ProviderQuotaWindow>.self, .windows)?.items ?? [],
+            observedAt: container.lenient(String.self, .observedAt).flatMap(ControlTimestamp.parse)
+        )
+    }
+}

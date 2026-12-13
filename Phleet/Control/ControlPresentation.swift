@@ -196,3 +196,155 @@ extension WorkflowEvent {
         return nil
     }
 }
+
+// MARK: - Provider quotas
+
+/// Severity of a provider quota snapshot or window, carrying a symbol as well as a colour.
+enum ProviderQuotaTone: Equatable, Sendable {
+    case healthy
+    case warning
+    case danger
+    case unknown
+
+    /// A shape as well as a colour: state is never carried by colour alone.
+    var symbolName: String {
+        switch self {
+        case .healthy: return "checkmark.circle.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .danger: return "xmark.octagon.fill"
+        case .unknown: return "questionmark.circle"
+        }
+    }
+}
+
+/// Pure formatting helpers for provider quota snapshots, matching the web dashboard's semantics.
+enum ProviderQuotaFormat {
+
+    /// A compact duration: `45s`, `12m`, `3h 5m`, `2d 4h`.
+    static func shortSpan(seconds: TimeInterval) -> String {
+        guard seconds.isFinite, seconds > 0 else { return "0s" }
+        let capped = min(seconds, Double(Int.max / 2))
+        let totalSeconds = Int(capped.rounded(.down))
+        if totalSeconds < 60 { return "\(totalSeconds)s" }
+        let totalMinutes = totalSeconds / 60
+        if totalMinutes < 60 { return "\(totalMinutes)m" }
+        let totalHours = totalMinutes / 60
+        if totalHours < 24 { return "\(totalHours)h \(totalMinutes % 60)m" }
+        return "\(totalHours / 24)d \(totalHours % 24)h"
+    }
+
+    static func remainingText(percent: Int) -> String {
+        String(localized: "quota.remaining \(percent)", bundle: .main)
+    }
+}
+
+extension ProviderQuotaStatus {
+
+    var labelKey: String {
+        switch self {
+        case .ok: return "quota.status.ok"
+        case .warning: return "quota.status.warning"
+        case .limited: return "quota.status.limited"
+        case .unknown: return "quota.status.unknown"
+        }
+    }
+
+    /// Unrecognised statuses preserve their raw spelling rather than pretending to be healthy.
+    var localizedLabel: String {
+        if case .unknown(let raw) = self, !raw.isEmpty {
+            return raw
+        }
+        return String(localized: String.LocalizationValue(labelKey), bundle: .main)
+    }
+}
+
+extension ProviderQuotaWindow {
+
+    /// Human-readable label for a quota window kind, aligned with the web dashboard.
+    var localizedLabel: String {
+        switch kind.lowercased() {
+        case "five_hour":
+            return String(localized: "quota.window.fiveHour", bundle: .main)
+        case "seven_day":
+            return String(localized: "quota.window.sevenDay", bundle: .main)
+        case "seven_day_opus":
+            return String(localized: "quota.window.sevenDayOpus", bundle: .main)
+        case "seven_day_sonnet":
+            return String(localized: "quota.window.sevenDaySonnet", bundle: .main)
+        case "primary":
+            return String(localized: "quota.window.primary", bundle: .main)
+        case "secondary":
+            return String(localized: "quota.window.secondary", bundle: .main)
+        case "limit":
+            return String(localized: "quota.window.limit", bundle: .main)
+        default:
+            return kind.replacingOccurrences(of: "_", with: " ")
+        }
+    }
+
+    /// Severity derived from remaining share alone.
+    var tone: ProviderQuotaTone {
+        guard let remaining = remainingPercent else { return .unknown }
+        if remaining <= 10 { return .danger }
+        if remaining <= 25 { return .warning }
+        return .healthy
+    }
+
+    /// Reset countdown (`Refreshes in <span >` or `Reset time passed`), or `nil` when `resetsAt` is absent.
+    func resetText(now: Date) -> String? {
+        guard let resetsAt else { return nil }
+        let remaining = resetsAt.timeIntervalSince(now)
+        if remaining > 0 {
+            let span = ProviderQuotaFormat.shortSpan(seconds: remaining)
+            return String(localized: "quota.refreshesIn \(span)", bundle: .main)
+        }
+        return String(localized: "quota.resetPassed", bundle: .main)
+    }
+}
+
+extension ProviderQuota {
+
+    /// Provider name formatted for display.
+    var displayName: String {
+        switch provider.lowercased() {
+        case "claude": return "Claude"
+        case "codex": return "Codex"
+        case "gemini": return "Gemini"
+        default:
+            guard let first = provider.first else { return provider }
+            return first.uppercased() + provider.dropFirst()
+        }
+    }
+
+    /// Provider name with its optional subscription plan (e.g. `Codex (plus)`).
+    var headerTitle: String {
+        if let plan = trimmedPlan {
+            return "\(displayName) (\(plan))"
+        }
+        return displayName
+    }
+
+    /// Overall tone: `limited` or remaining <= 10% is danger; `warning` or remaining <= 25% is
+    /// warning; `ok` is healthy; an unrecognised status stays unknown rather than healthy.
+    var tone: ProviderQuotaTone {
+        if status == .limited || (lowestRemainingPercent.map { $0 <= 10 } ?? false) {
+            return .danger
+        }
+        if status == .warning || (lowestRemainingPercent.map { $0 <= 25 } ?? false) {
+            return .warning
+        }
+        switch status {
+        case .ok: return .healthy
+        case .warning: return .warning
+        case .limited: return .danger
+        case .unknown: return .unknown
+        }
+    }
+
+    /// Snapshot age caption (`as of <span > ago`), or `nil` when `observedAt` is absent.
+    func asOfText(now: Date) -> String? {
+        guard let observedAt else { return nil }
+        let span = ProviderQuotaFormat.shortSpan(seconds: now.timeIntervalSince(observedAt))
+        return String(localized: "quota.asOf \(span)", bundle: .main)
+    }
+}

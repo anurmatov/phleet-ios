@@ -28,6 +28,7 @@ struct FleetView: View {
         List {
             statusSection
             gatesSection
+            quotasSection
             agentsSection
         }
         .navigationTitle(Text("fleet.title"))
@@ -144,6 +145,22 @@ struct FleetView: View {
             }
         } header: {
             Text("fleet.needsYou.title")
+        }
+    }
+
+    @ViewBuilder
+    private var quotasSection: some View {
+        let quotas = model.quotas.filter { ListSearch.matches($0, query: query) }
+        if !quotas.isEmpty {
+            Section {
+                let referenceDate = model.lastUpdated ?? Date()
+                ForEach(quotas) { quota in
+                    ProviderQuotaRow(quota: quota, now: referenceDate)
+                        .accessibilityIdentifier(AccessibilityIdentifier.fleetQuota.identifier)
+                }
+            } header: {
+                Text("fleet.quotas.title")
+            }
         }
     }
 
@@ -325,6 +342,128 @@ extension AgentHealth {
         case .stale: return .orange
         case .working: return .green
         case .idle, .stopped, .notProvisioned, .unknown: return .secondary
+        }
+    }
+}
+
+/// One cloud provider's latest rate-limit snapshot: name, status, windows, and snapshot age.
+struct ProviderQuotaRow: View {
+
+    let quota: ProviderQuota
+    let now: Date
+
+    init(quota: ProviderQuota, now: Date = Date()) {
+        self.quota = quota
+        self.now = now
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    headerTitle
+                    Spacer(minLength: 8)
+                    statusIndicator
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    headerTitle
+                    statusIndicator
+                }
+            }
+
+            ForEach(Array(quota.windows.enumerated()), id: \.offset) { _, window in
+                ProviderQuotaWindowRow(window: window, now: now)
+            }
+
+            if let asOf = quota.asOfText(now: now) {
+                Text(verbatim: asOf)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Self.spokenLabel(for: quota, now: now))
+    }
+
+    private var headerTitle: some View {
+        Text(verbatim: quota.headerTitle)
+            .font(.headline)
+    }
+
+    private var statusIndicator: some View {
+        HStack(spacing: 4) {
+            Image(systemName: quota.tone.symbolName)
+                .accessibilityHidden(true)
+            Text(verbatim: quota.status.localizedLabel)
+        }
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(quota.tone.tint)
+    }
+
+    /// One spoken summary: provider (+ plan), status, each window, and snapshot age.
+    static func spokenLabel(for quota: ProviderQuota, now: Date) -> String {
+        var parts = [quota.headerTitle, quota.status.localizedLabel]
+        for window in quota.windows {
+            var windowParts = [window.localizedLabel]
+            if let remaining = window.remainingPercent {
+                windowParts.append(ProviderQuotaFormat.remainingText(percent: remaining))
+            }
+            if let reset = window.resetText(now: now) {
+                windowParts.append(reset)
+            }
+            parts.append(windowParts.joined(separator: ", "))
+        }
+        if let asOf = quota.asOfText(now: now) {
+            parts.append(asOf)
+        }
+        return parts.joined(separator: ". ")
+    }
+}
+
+private struct ProviderQuotaWindowRow: View {
+
+    let window: ProviderQuotaWindow
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: window.localizedLabel)
+                    .font(.subheadline)
+                Spacer(minLength: 8)
+                if let remaining = window.remainingPercent {
+                    Text(verbatim: ProviderQuotaFormat.remainingText(percent: remaining))
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(window.tone.tint)
+                }
+            }
+
+            if let remaining = window.remainingPercent {
+                ProgressView(value: Double(remaining), total: 100)
+                    .progressViewStyle(.linear)
+                    .tint(window.tone.tint)
+                    .accessibilityHidden(true)
+            }
+
+            if let reset = window.resetText(now: now) {
+                Text(verbatim: reset)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+extension ProviderQuotaTone {
+
+    /// A reinforcement of the symbol, never the only signal.
+    var tint: Color {
+        switch self {
+        case .healthy: return .green
+        case .warning: return .orange
+        case .danger: return .red
+        case .unknown: return .secondary
         }
     }
 }

@@ -34,6 +34,9 @@ protocol ControlAPIClient {
         _ connection: ControlConnection
     ) async throws -> [String: [SignalDefinition]]
 
+    /// `GET /api/setup/providers/quota` — latest rate-limit snapshots per cloud provider.
+    func providerQuotas(_ connection: ControlConnection) async throws -> [ProviderQuota]
+
     /// `POST /api/workflows/{namespace}/signal/{workflowId}`
     func sendSignal(
         _ connection: ControlConnection,
@@ -284,6 +287,7 @@ enum ControlRequest {
     static let registerDevicePath = "/api/auth/devices"
     static let mintTokenPath = "/api/auth/token"
     static let chatAgentsPath = "/api/chat/agents"
+    static let providerQuotasPath = "/api/setup/providers/quota"
 
     static func revokeDevicePath(deviceId: String) -> String {
         "/api/auth/devices/" + escaped(deviceId) + "/revoke"

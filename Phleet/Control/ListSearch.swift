@@ -51,4 +51,15 @@ enum ListSearch {
         matches(gate.run, query: query)
             || matches(fields: [gate.heading, gate.signal.name], query: query)
     }
+
+    static func matches(_ quota: ProviderQuota, query: String) -> Bool {
+        matches(
+            fields: [
+                quota.provider,
+                quota.displayName,
+                quota.trimmedPlan
+            ],
+            query: query
+        )
+    }
 }

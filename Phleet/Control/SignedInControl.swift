@@ -52,6 +52,10 @@ final class SignedInControlAPI: ControlAPIClient {
         try await signedIn(connection) { try await base.signalRegistry($0) }
     }
 
+    func providerQuotas(_ connection: ControlConnection) async throws -> [ProviderQuota] {
+        try await signedIn(connection) { try await base.providerQuotas($0) }
+    }
+
     func sendSignal(
         _ connection: ControlConnection,
         namespace: String,
