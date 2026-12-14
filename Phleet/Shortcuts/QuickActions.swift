@@ -150,6 +150,38 @@ struct QuickActions {
         }
     }
 
+    // MARK: - Widget cards
+
+    /// Lists available widget cards from the orchestrator. Returns `[]` on older servers without `/api/widgets`.
+    func widgetCards() async throws -> [WidgetCard] {
+        let session = try await signIn()
+        do {
+            return try await controlAPI.fetchWidgets(session.connection)
+        } catch ControlAPIError.unauthorized {
+            throw Failure.signedOut
+        } catch ControlAPIError.refused(status: 404, message: _),
+                ControlAPIError.refused(status: 405, message: _) {
+            return []
+        } catch {
+            throw Failure.unreachable
+        }
+    }
+
+    /// Reads one widget card by id, returning `nil` when deleted/missing (404).
+    func widgetCard(id: String) async throws -> WidgetCard? {
+        let session = try await signIn()
+        do {
+            return try await controlAPI.fetchWidget(session.connection, id: id)
+        } catch ControlAPIError.unauthorized {
+            throw Failure.signedOut
+        } catch ControlAPIError.refused(status: 404, message: _),
+                ControlAPIError.refused(status: 405, message: _) {
+            return nil
+        } catch {
+            throw Failure.unreachable
+        }
+    }
+
     /// Sends one message to one agent's thread — the same thread the app and the dashboard open.
     ///
     /// One attempt. A send that does not complete is reported as not known to have been sent,

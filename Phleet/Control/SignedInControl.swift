@@ -261,6 +261,14 @@ final class SignedInControlAPI: ControlAPIClient {
     func chatAgents(_ connection: ControlConnection) async throws -> ChatAgentList {
         try await signedIn(connection) { try await base.chatAgents($0) }
     }
+
+    func fetchWidgets(_ connection: ControlConnection) async throws -> [WidgetCard] {
+        try await signedIn(connection) { try await base.fetchWidgets($0) }
+    }
+
+    func fetchWidget(_ connection: ControlConnection, id: String) async throws -> WidgetCard? {
+        try await signedIn(connection) { try await base.fetchWidget($0, id: id) }
+    }
 }
 
 /// The orchestrator's live socket, signed in as this phone.

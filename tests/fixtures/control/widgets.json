@@ -1,0 +1,117 @@
+{
+  "widgets": [
+    {
+      "id": "provider-quotas",
+      "title": "Provider Quotas",
+      "subtitle": "3 providers",
+      "accent": "blue",
+      "icon": "gauge.with.dots.needle.67percent",
+      "layout": "list",
+      "readOnly": true,
+      "createdByAgent": "system",
+      "updatedAt": "2026-12-14T19:00:00Z",
+      "payload": {
+        "value": null,
+        "delta": null,
+        "progress": null,
+        "rows": [
+          {
+            "label": "Claude 5h",
+            "value": "73% left · 1h",
+            "progress": 0.73,
+            "tone": "good"
+          },
+          {
+            "label": "Codex 7d",
+            "value": "24% left · 2d",
+            "progress": 0.24,
+            "tone": "warn"
+          },
+          {
+            "label": "Gemini 5h",
+            "value": "limited",
+            "progress": 0.0,
+            "tone": "bad"
+          }
+        ]
+      }
+    },
+    {
+      "id": "release-velocity",
+      "title": "Merged PRs",
+      "subtitle": "Last 7 days",
+      "accent": "green",
+      "icon": "bolt.fill",
+      "layout": "metric",
+      "readOnly": false,
+      "createdByAgent": "agent1",
+      "updatedAt": "2026-12-14T18:45:00.1234567+00:00",
+      "payload": {
+        "value": "14",
+        "delta": "+4 vs last week",
+        "progress": null,
+        "rows": [
+          {
+            "label": "Avg review",
+            "value": "18m",
+            "tone": "good"
+          },
+          {
+            "label": "Open PRs",
+            "value": "3",
+            "tone": "neutral"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sprint-burn",
+      "title": "Sprint Progress",
+      "subtitle": "Milestone 4",
+      "accent": "purple",
+      "icon": "not.a.real.sf.symbol.xyz",
+      "layout": "progress",
+      "readOnly": false,
+      "createdByAgent": "agent2",
+      "updatedAt": "2026-12-14T18:30:00Z",
+      "payload": {
+        "value": "65%",
+        "delta": "13 of 20 done",
+        "progress": 0.65,
+        "rows": [
+          {
+            "label": "Blocked",
+            "value": "1",
+            "tone": "warn"
+          }
+        ]
+      }
+    },
+    {
+      "id": "fallback-card",
+      "title": "Fallback Card",
+      "accent": "unknown-color",
+      "layout": "unknown-layout",
+      "payload": {
+        "progress": 1.5,
+        "rows": [
+          {
+            "label": "Clamped high",
+            "progress": 2.4,
+            "tone": "unknown-tone"
+          },
+          {
+            "label": "Clamped low",
+            "progress": -0.5
+          },
+          {
+            "label": "   "
+          }
+        ]
+      }
+    },
+    {
+      "title": "Missing id must be dropped"
+    }
+  ]
+}

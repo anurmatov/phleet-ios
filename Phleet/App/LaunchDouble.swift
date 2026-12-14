@@ -1108,6 +1108,14 @@ final class ScriptedControlBackend: ControlAPIClient, ControlLiveStream, AgentLo
         )
     }
 
+    func fetchWidgets(_ connection: ControlConnection) async throws -> [WidgetCard] {
+        [AgentCardContent.exampleCard]
+    }
+
+    func fetchWidget(_ connection: ControlConnection, id: String) async throws -> WidgetCard? {
+        id == AgentCardContent.exampleCard.id ? AgentCardContent.exampleCard : nil
+    }
+
     // MARK: - ControlLiveStream
 
     func frames(_ connection: ControlConnection) -> AsyncStream<ControlLiveEvent> {

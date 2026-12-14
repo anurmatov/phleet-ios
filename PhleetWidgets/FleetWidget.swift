@@ -76,5 +76,6 @@ struct FleetWidget: Widget {
 struct PhleetWidgets: WidgetBundle {
     var body: some Widget {
         FleetWidget()
+        AgentCardWidget()
     }
 }
