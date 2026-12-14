@@ -201,6 +201,16 @@ struct WorkflowRun: Hashable, Sendable {
     let parentRunId: String?
     /// The run that waits for this one: a driver that started it without being its parent.
     let waiterWorkflowId: String?
+    /// Optional short initiative title (stored in Temporal Memo by newer orchestrators).
+    let title: String?
+
+    /// The short initiative title when non-blank, `nil` otherwise.
+    var trimmedTitle: String? {
+        guard let title = title?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty
+        else { return nil }
+        return title
+    }
 
     /// The orchestrator's own spelling. Compared exactly, as the dashboard does.
     static let runningStatus = "Running"
@@ -245,7 +255,8 @@ struct WorkflowRun: Hashable, Sendable {
         gateRef: String? = nil,
         parentWorkflowId: String? = nil,
         parentRunId: String? = nil,
-        waiterWorkflowId: String? = nil
+        waiterWorkflowId: String? = nil,
+        title: String? = nil
     ) {
         self.workflowId = workflowId
         self.runId = runId
@@ -262,6 +273,7 @@ struct WorkflowRun: Hashable, Sendable {
         self.parentWorkflowId = parentWorkflowId
         self.parentRunId = parentRunId
         self.waiterWorkflowId = waiterWorkflowId
+        self.title = title
     }
 }
 
@@ -270,7 +282,7 @@ extension WorkflowRun: Decodable {
     private enum CodingKeys: String, CodingKey {
         case workflowId, runId, workflowType, namespace, status, startTime, closeTime
         case issueNumber, prNumber, repo, phase, gateRef
-        case parentWorkflowId, parentRunId, waiterWorkflowId
+        case parentWorkflowId, parentRunId, waiterWorkflowId, title
     }
 
     init(from decoder: Decoder) throws {
@@ -292,7 +304,8 @@ extension WorkflowRun: Decodable {
             gateRef: container.lenient(String.self, .gateRef),
             parentWorkflowId: container.lenient(String.self, .parentWorkflowId),
             parentRunId: container.lenient(String.self, .parentRunId),
-            waiterWorkflowId: container.lenient(String.self, .waiterWorkflowId)
+            waiterWorkflowId: container.lenient(String.self, .waiterWorkflowId),
+            title: container.lenient(String.self, .title)
         )
     }
 }
@@ -631,6 +644,21 @@ struct StartWorkflowBody: Equatable, Sendable, Encodable {
     let namespace: String
     let taskQueue: String?
     let input: [String: WorkflowInputValue]
+    let title: String?
+
+    init(
+        workflowType: String,
+        namespace: String,
+        taskQueue: String?,
+        input: [String: WorkflowInputValue],
+        title: String? = nil
+    ) {
+        self.workflowType = workflowType
+        self.namespace = namespace
+        self.taskQueue = taskQueue
+        self.input = input
+        self.title = title
+    }
 }
 
 /// Why a start request could not be built.
@@ -645,12 +673,14 @@ enum StartWorkflow {
 
     /// Builds the request from what was typed.
     ///
-    /// An optional input left empty is **omitted**, not sent as an empty string: a workflow that
-    /// tests "was this given" must not be told yes.
+    /// An optional input or title left empty is **omitted**, not sent as an empty string: a
+    /// workflow that tests "was this given" must not be told yes, and older servers see the
+    /// exact same payload when no title is set.
     static func body(
         type: WorkflowType,
         text: [String: String],
-        toggles: [String: Bool]
+        toggles: [String: Bool],
+        title: String = ""
     ) throws -> StartWorkflowBody {
         var input: [String: WorkflowInputValue] = [:]
 
@@ -677,11 +707,21 @@ enum StartWorkflow {
             }
         }
 
+        let normalizedTitle: String? = {
+            let cleaned = title
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            return cleaned.isEmpty ? nil : cleaned
+        }()
+
         return StartWorkflowBody(
             workflowType: type.name,
             namespace: type.namespace,
             taskQueue: type.taskQueue,
-            input: input
+            input: input,
+            title: normalizedTitle
         )
     }
 }

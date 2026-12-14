@@ -1893,6 +1893,18 @@
         }
       }
     },
+    "a11y.start.runTitle" : {
+      "comment" : "Spoken label for the optional short title field when starting a workflow.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workflow title"
+          }
+        }
+      }
+    },
     "a11y.start.state" : {
       "comment" : "Spoken label for the result of starting a workflow.",
       "extractionState" : "manual",
@@ -7375,6 +7387,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enter a number for"
+          }
+        }
+      }
+    },
+    "start.runTitle.placeholder" : {
+      "comment" : "Placeholder for the optional short title field when starting a workflow.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional short title"
+          }
+        }
+      }
+    },
+    "start.runTitle.title" : {
+      "comment" : "Section heading for the optional short workflow title.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Title"
           }
         }
       }

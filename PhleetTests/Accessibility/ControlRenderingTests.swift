@@ -64,6 +64,22 @@ final class ControlRenderingTests: XCTestCase {
 
     func testAGateRowRendersAtEverySize() {
         assertRenders(GateRow(gate: gate), "a gate row")
+        let titledGate = PendingGate(
+            run: WorkflowRun(
+                workflowId: gate.run.workflowId,
+                runId: gate.run.runId,
+                workflowType: gate.run.workflowType,
+                namespace: gate.run.namespace,
+                startTime: gate.run.startTime,
+                prNumber: gate.run.prNumber,
+                repo: gate.run.repo,
+                phase: gate.run.phase,
+                gateRef: gate.run.gateRef,
+                title: "A workflow initiative title long enough to wrap cleanly onto two lines"
+            ),
+            signal: gate.signal
+        )
+        assertRenders(GateRow(gate: titledGate), "a titled gate row")
     }
 
     func testAnAgentRowRendersInEveryState() {
@@ -189,6 +205,18 @@ final class ControlRenderingTests: XCTestCase {
                 phase: "implementation"
             )
             assertRenders(RunRow(run: run), "a run row (\(status))")
+            let titled = WorkflowRun(
+                workflowId: run.workflowId,
+                runId: run.runId,
+                workflowType: run.workflowType,
+                namespace: run.namespace,
+                status: status,
+                prNumber: run.prNumber,
+                repo: run.repo,
+                phase: run.phase,
+                title: "A workflow initiative title long enough to wrap cleanly onto two lines"
+            )
+            assertRenders(RunRow(run: titled), "a titled run row (\(status))")
         }
     }
 
@@ -351,6 +379,28 @@ final class ControlRenderingTests: XCTestCase {
         XCTAssertEqual(
             GateRow.spokenLabel(for: gate),
             "Merge approval. example/a-repository-with-a-name-long-enough-to-wrap · PR #42"
+        )
+        let titledGate = PendingGate(
+            run: WorkflowRun(
+                workflowId: "pr-synthetic-42",
+                runId: "run-1",
+                workflowType: "UwePrImplementationWorkflow",
+                namespace: "fleet",
+                prNumber: 42,
+                repo: "example/project",
+                phase: "merge-approval",
+                gateRef: "gate-a",
+                title: "Ship workflow titles"
+            ),
+            signal: gate.signal
+        )
+        XCTAssertEqual(
+            GateRow.spokenLabel(for: titledGate),
+            "Merge approval. Ship workflow titles. example/project · PR #42"
+        )
+        XCTAssertEqual(
+            RunRow.spokenLabel(for: titledGate.run),
+            "Ship workflow titles. example/project · PR #42. UwePrImplementationWorkflow · merge-approval"
         )
         let agent = FleetAgent(
             agentName: "builder",

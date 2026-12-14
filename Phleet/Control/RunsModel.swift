@@ -257,13 +257,14 @@ final class RunsModel {
     func start(
         _ type: WorkflowType,
         text: [String: String],
-        toggles: [String: Bool]
+        toggles: [String: Bool],
+        title: String = ""
     ) async -> String? {
         guard startState != .sending else { return nil }
 
         let body: StartWorkflowBody
         do {
-            body = try StartWorkflow.body(type: type, text: text, toggles: toggles)
+            body = try StartWorkflow.body(type: type, text: text, toggles: toggles, title: title)
         } catch let error as StartWorkflowError {
             startState = .invalid(error)
             return nil

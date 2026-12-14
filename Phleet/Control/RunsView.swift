@@ -183,8 +183,18 @@ struct RunRow: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: RunSubject.text(for: run))
-                    .font(.body)
+                if let title = run.trimmedTitle {
+                    Text(verbatim: title)
+                        .font(.body)
+                        .lineLimit(2)
+                    Text(verbatim: RunSubject.text(for: run))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else {
+                    Text(verbatim: RunSubject.text(for: run))
+                        .font(.body)
+                }
                 Text(verbatim: Self.caption(for: run))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -222,16 +232,21 @@ struct RunRow: View {
     /// What VoiceOver says for a row. A nested run says how it is tied to the row above, which
     /// the eye reads from the indent; a run whose owner is elsewhere says whose it is.
     static func spokenLabel(for run: WorkflowRun, placement: RunTree.Placed? = nil) -> String {
-        var label = RunSubject.text(for: run) + ". " + caption(for: run)
+        var parts: [String] = []
+        if let title = run.trimmedTitle {
+            parts.append(title)
+        }
+        parts.append(RunSubject.text(for: run))
+        parts.append(caption(for: run))
         if let placement, placement.depth > 0, let link = placement.link {
             switch link {
-            case .child: label += ". " + String(localized: "runs.link.child.above")
-            case .started: label += ". " + String(localized: "runs.link.started.above")
+            case .child: parts.append(String(localized: "runs.link.child.above"))
+            case .started: parts.append(String(localized: "runs.link.started.above"))
             }
         } else if let owner = placement?.elsewhere {
-            label += ". " + ownerLine(for: owner)
+            parts.append(ownerLine(for: owner))
         }
-        return label
+        return parts.joined(separator: ". ")
     }
 }
 

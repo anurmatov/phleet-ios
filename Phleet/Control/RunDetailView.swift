@@ -76,6 +76,12 @@ struct RunDetailView: View {
 
     private var summarySection: some View {
         Section {
+            if let title = run.trimmedTitle {
+                Text(verbatim: title)
+                    .font(.headline)
+                    .lineLimit(3)
+            }
+
             Label {
                 Text(verbatim: statusLabel)
                     .font(.headline)

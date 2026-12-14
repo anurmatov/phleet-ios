@@ -262,9 +262,20 @@ struct GateRow: View {
             Text(verbatim: gate.heading)
                 .font(.headline)
 
-            Text(verbatim: RunSubject.text(for: gate.run))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            if let title = gate.run.trimmedTitle {
+                Text(verbatim: title)
+                    .font(.subheadline)
+                    .lineLimit(2)
+
+                Text(verbatim: RunSubject.text(for: gate.run))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else {
+                Text(verbatim: RunSubject.text(for: gate.run))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
 
             if let startTime = gate.run.startTime {
                 HStack(spacing: 4) {
@@ -280,7 +291,12 @@ struct GateRow: View {
 
     /// One sentence: what is being asked, and about what.
     static func spokenLabel(for gate: PendingGate) -> String {
-        gate.heading + ". " + RunSubject.text(for: gate.run)
+        var parts = [gate.heading]
+        if let title = gate.run.trimmedTitle {
+            parts.append(title)
+        }
+        parts.append(RunSubject.text(for: gate.run))
+        return parts.joined(separator: ". ")
     }
 }
 

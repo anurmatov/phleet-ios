@@ -13,7 +13,8 @@
     "repo": "example/project",
     "docPrs": null,
     "phase": "merge-approval",
-    "gateRef": "gate-synthetic-a"
+    "gateRef": "gate-synthetic-a",
+    "title": "Ship workflow titles"
   },
   {
     "workflowId": "design/synthetic 7",
@@ -25,7 +26,8 @@
     "issueNumber": 7,
     "repo": "example/project",
     "phase": "design-approval",
-    "gateRef": null
+    "gateRef": null,
+    "title": null
   },
   {
     "workflowId": "pr-synthetic-50",
@@ -56,7 +58,8 @@
     "namespace": "fleet",
     "status": "Running",
     "startTime": "2026-01-15T07:00:00+00:00",
-    "phase": "review"
+    "phase": "review",
+    "title": "   "
   },
   {
     "workflowId": "a-run-with-no-run-id-which-cannot-be-addressed",

@@ -37,6 +37,7 @@ enum ListSearch {
     static func matches(_ run: WorkflowRun, query: String) -> Bool {
         matches(
             fields: [
+                run.trimmedTitle,
                 RunSubject.text(for: run),
                 run.workflowId,
                 run.workflowType,

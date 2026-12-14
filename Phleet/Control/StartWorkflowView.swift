@@ -69,6 +69,7 @@ struct StartWorkflowForm: View {
     let workflowType: WorkflowType
     let finish: () -> Void
 
+    @State private var title = ""
     @State private var text: [String: String] = [:]
     @State private var toggles: [String: Bool] = [:]
 
@@ -76,6 +77,14 @@ struct StartWorkflowForm: View {
 
     var body: some View {
         List {
+            Section {
+                TextField("start.runTitle.placeholder", text: $title)
+                    .accessibilityIdentifier(AccessibilityIdentifier.startRunTitle.identifier)
+                    .accessibilityLabel(AccessibilityIdentifier.startRunTitle.localizedLabel)
+            } header: {
+                Text("start.runTitle.title")
+            }
+
             Section {
                 if workflowType.fields.isEmpty {
                     Text("start.fields.none")
@@ -117,7 +126,7 @@ struct StartWorkflowForm: View {
                     .accessibilityLabel(AccessibilityIdentifier.startDone.localizedLabel)
                 } else {
                     Button {
-                        Task { await runs.start(workflowType, text: text, toggles: toggles) }
+                        Task { await runs.start(workflowType, text: text, toggles: toggles, title: title) }
                     } label: {
                         Text("start.submit")
                             .font(.headline)
