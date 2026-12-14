@@ -79,6 +79,7 @@ struct StartWorkflowForm: View {
         List {
             Section {
                 TextField("start.runTitle.placeholder", text: $title)
+                    .autocorrectionDisabled()
                     .accessibilityIdentifier(AccessibilityIdentifier.startRunTitle.identifier)
                     .accessibilityLabel(AccessibilityIdentifier.startRunTitle.localizedLabel)
             } header: {
