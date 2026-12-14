@@ -1058,7 +1058,8 @@ final class ScriptedControlBackend: ControlAPIClient, ControlLiveStream, AgentLo
                 runId: workflowId + "-run",
                 workflowType: body.workflowType,
                 namespace: body.namespace,
-                phase: "implementation"
+                phase: "implementation",
+                title: body.title
             )
         )
         continuation?.yield(.frame(.workflows(running)))

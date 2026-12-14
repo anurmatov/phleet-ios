@@ -101,6 +101,7 @@ enum AccessibilityIdentifier: String, CaseIterable {
     case runEvent = "run.event"
 
     case startType = "start.type"
+    case startRunTitle = "start.runTitle"
     case startField = "start.field"
     case startSubmit = "start.submit"
     case startState = "start.state"

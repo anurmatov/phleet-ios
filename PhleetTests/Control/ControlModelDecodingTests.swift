@@ -107,7 +107,41 @@ final class ControlModelDecodingTests: XCTestCase {
         XCTAssertEqual(run.prNumber, 42)
         XCTAssertEqual(run.issueNumber, 41)
         XCTAssertEqual(run.repo, "example/project")
+        XCTAssertEqual(run.title, "Ship workflow titles")
+        XCTAssertEqual(run.trimmedTitle, "Ship workflow titles")
         XCTAssertTrue(run.isRunning)
+    }
+
+    func testARunTitleDecodesLenientlyAcrossPresentNullAbsentWhitespaceAndMalformed() throws {
+        let runs = try ControlFixture.runs()
+        let titled = try XCTUnwrap(runs.first { $0.workflowId == "pr-synthetic-42" })
+        let nullTitle = try XCTUnwrap(runs.first { $0.workflowId == "design/synthetic 7" })
+        let absentTitle = try XCTUnwrap(runs.first { $0.workflowId == "pr-synthetic-50" })
+        let blankTitle = try XCTUnwrap(runs.first { $0.workflowId == "advisory-synthetic-1" })
+
+        XCTAssertEqual(titled.trimmedTitle, "Ship workflow titles")
+        XCTAssertNil(nullTitle.title)
+        XCTAssertNil(nullTitle.trimmedTitle)
+        XCTAssertNil(absentTitle.title)
+        XCTAssertNil(absentTitle.trimmedTitle)
+        XCTAssertEqual(blankTitle.title, "   ")
+        XCTAssertNil(blankTitle.trimmedTitle)
+
+        // A wrong-type title costs only the title, never the workflow run.
+        let malformed = Data("""
+        {
+          "workflowId": "w-bad-title",
+          "runId": "r-1",
+          "workflowType": "UwePrImplementationWorkflow",
+          "namespace": "fleet",
+          "status": "Running",
+          "title": 42
+        }
+        """.utf8)
+        let decoded = try JSONDecoder().decode(WorkflowRun.self, from: malformed)
+        XCTAssertEqual(decoded.workflowId, "w-bad-title")
+        XCTAssertNil(decoded.title)
+        XCTAssertNil(decoded.trimmedTitle)
     }
 
     // MARK: - Signals
@@ -168,6 +202,7 @@ final class ControlModelDecodingTests: XCTestCase {
         }
         XCTAssertEqual(runs.map(\.workflowId), ["pr-synthetic-42"])
         XCTAssertEqual(runs.first?.phase, "merging")
+        XCTAssertEqual(runs.first?.trimmedTitle, "Ship workflow titles")
     }
 
     func testAnEnvelopeOfAnUnknownTypeIsSkippedRatherThanFailing() throws {

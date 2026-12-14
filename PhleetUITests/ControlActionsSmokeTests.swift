@@ -109,13 +109,16 @@ final class ControlActionsSmokeTests: XCTestCase {
         XCTAssertTrue(type.waitForExistence(timeout: 30), "no workflow type is listed")
         type.tap()
 
-        let required = app.descendants(matching: .any)
+        let required = app.textFields
+            .matching(identifier: AccessibilityIdentifier.startField.identifier)
             .matching(NSPredicate(format: "placeholderValue == %@", "Required"))
             .firstMatch
         XCTAssertTrue(required.waitForExistence(timeout: 10), "the required input is missing")
         required.focusAndType("a scripted topic")
 
-        element(in: app, .startSubmit).tap()
+        let submit = element(in: app, .startSubmit)
+        scrollTo(submit, in: app)
+        submit.tap()
 
         let done = element(in: app, .startDone)
         XCTAssertTrue(done.waitForExistence(timeout: 30), "the workflow never reported starting")

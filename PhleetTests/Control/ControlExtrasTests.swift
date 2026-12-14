@@ -45,6 +45,33 @@ final class ControlExtrasTests: XCTestCase {
         XCTAssertFalse(ListSearch.matches(run, query: "design"))
     }
 
+    func testARunAndPendingGateAreFoundByWorkflowTitle() {
+        let run = WorkflowRun(
+            workflowId: "pr-42",
+            runId: "run-1",
+            workflowType: "UwePrImplementationWorkflow",
+            namespace: "fleet",
+            prNumber: 42,
+            repo: "example/project",
+            phase: "merge-approval",
+            title: "Ship workflow titles"
+        )
+        let gate = PendingGate(
+            run: run,
+            signal: SignalDefinition(
+                name: "merge-approval",
+                label: "merge approval",
+                buttons: [SignalButton(label: "Approve", payload: "{}")],
+                validPhases: ["merge-approval"]
+            )
+        )
+
+        XCTAssertTrue(ListSearch.matches(run, query: "workflow titles"))
+        XCTAssertTrue(ListSearch.matches(run, query: "ship merge"))
+        XCTAssertTrue(ListSearch.matches(gate, query: "titles approval"))
+        XCTAssertFalse(ListSearch.matches(run, query: "billing"))
+    }
+
     // MARK: - Links
 
     private func run(repo: String?, pr: Int? = nil, issue: Int? = nil) -> WorkflowRun {

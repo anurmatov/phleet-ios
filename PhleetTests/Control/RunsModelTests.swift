@@ -214,6 +214,34 @@ final class RunsModelTests: XCTestCase {
         XCTAssertEqual(input["issueNumber"] as? Int, 41, "a number is sent as a number")
         XCTAssertEqual(input["urgent"] as? Bool, true)
         XCTAssertEqual(input["repo"] as? String, "example/project")
+        XCTAssertNil(encoded["title"], "a blank title is omitted for older servers")
+    }
+
+    func testAStartRequestEncodesTrimmedTitleAndOmitsBlankTitle() throws {
+        let titled = try StartWorkflow.body(
+            type: try designType(),
+            text: ["repo": "example/project", "issueNumber": "41"],
+            toggles: [:],
+            title: "  Ship\nworkflow titles  "
+        )
+        XCTAssertEqual(titled.title, "Ship workflow titles")
+
+        let encodedTitled = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(titled)) as? [String: Any]
+        )
+        XCTAssertEqual(encodedTitled["title"] as? String, "Ship workflow titles")
+
+        let blank = try StartWorkflow.body(
+            type: try designType(),
+            text: ["repo": "example/project", "issueNumber": "41"],
+            toggles: [:],
+            title: "   \n  "
+        )
+        XCTAssertNil(blank.title)
+        let encodedBlank = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(blank)) as? [String: Any]
+        )
+        XCTAssertFalse(encodedBlank.keys.contains("title"), "whitespace-only title must be omitted")
     }
 
     func testAnOptionalInputLeftEmptyIsNotSentAsAnEmptyString() throws {
@@ -257,11 +285,16 @@ final class RunsModelTests: XCTestCase {
         let started = await model.start(
             try designType(),
             text: ["repo": "example/project", "issueNumber": "41"],
-            toggles: [:]
+            toggles: [:],
+            title: "  Short initiative title  "
         )
 
         XCTAssertEqual(started, "UweDesignWorkflow-123")
         XCTAssertEqual(model.startState, .started(workflowId: "UweDesignWorkflow-123"))
+        guard case .startWorkflow(let sentBody)? = api.calls.last else {
+            return XCTFail("expected a startWorkflow call")
+        }
+        XCTAssertEqual(sentBody.title, "Short initiative title")
 
         model.resetStart()
         XCTAssertEqual(model.startState, .idle)
