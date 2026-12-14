@@ -32,6 +32,8 @@ final class FakeControlAPI: ControlAPIClient {
         case mintToken(deviceId: String, deviceSecret: String)
         case revokeDevice(deviceId: String)
         case chatAgents
+        case fetchWidgets
+        case fetchWidget(id: String)
     }
 
     private(set) var calls: [Call] = []
@@ -82,6 +84,8 @@ final class FakeControlAPI: ControlAPIClient {
     var chatAgentsResult: Result<ChatAgentList, Error> = .success(
         ChatAgentList(available: true, agents: [])
     )
+    var widgetsResult: Result<[WidgetCard], Error> = .success([])
+    var widgetResults: [String: Result<WidgetCard?, Error>] = [:]
 
     /// Runs when a route that takes a token is called, with the token it was given, before the
     /// route's result is produced. Returning an error answers the call with it instead: lets a
@@ -409,6 +413,21 @@ extension FakeControlAPI {
         record(.chatAgents, connection)
         try refuseIfAsked(connection)
         return try chatAgentsResult.get()
+    }
+
+    func fetchWidgets(_ connection: ControlConnection) async throws -> [WidgetCard] {
+        record(.fetchWidgets, connection)
+        try refuseIfAsked(connection)
+        return try widgetsResult.get()
+    }
+
+    func fetchWidget(_ connection: ControlConnection, id: String) async throws -> WidgetCard? {
+        record(.fetchWidget(id: id), connection)
+        try refuseIfAsked(connection)
+        if let specific = widgetResults[id] {
+            return try specific.get()
+        }
+        return try widgetsResult.get().first { $0.id == id }
     }
 }
 

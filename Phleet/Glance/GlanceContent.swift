@@ -139,9 +139,15 @@ struct GlanceContent: Equatable, Sendable {
 /// moments the app already knows better: a gate was answered, the phone signed in or out.
 protocol GlanceRefresher {
     func refresh()
+    func refreshAgentCards()
+}
+
+extension GlanceRefresher {
+    func refreshAgentCards() { refresh() }
 }
 
 /// Does nothing. What the tests and the scripted backend use.
 struct NoGlanceRefresher: GlanceRefresher {
     func refresh() {}
+    func refreshAgentCards() {}
 }

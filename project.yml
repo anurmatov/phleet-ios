@@ -77,6 +77,7 @@ targets:
       - path: Config/PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: Phleet/Glance/GlanceContent.swift
+      - path: Phleet/Glance/AgentCardContent.swift
       - path: Phleet/Shortcuts/QuickActions.swift
       - path: Phleet/Credentials/CredentialStore.swift
       - path: Phleet/Credentials/DeviceCredential.swift
@@ -85,6 +86,7 @@ targets:
       - path: Phleet/Control/ControlAPIClient.swift
       - path: Phleet/Control/ControlConnection.swift
       - path: Phleet/Control/ControlModels.swift
+      - path: Phleet/Control/WidgetCardModels.swift
       - path: Phleet/Control/WorkflowEventValue.swift
       - path: Phleet/Control/ControlPresentation.swift
       - path: Phleet/Control/PendingGate.swift
@@ -129,6 +131,7 @@ targets:
       - path: Phleet/Control/ControlAPIClient.swift
       - path: Phleet/Control/ControlConnection.swift
       - path: Phleet/Control/ControlModels.swift
+      - path: Phleet/Control/WidgetCardModels.swift
       - path: Phleet/Control/WorkflowEventValue.swift
       - path: Phleet/Control/ControlPresentation.swift
       - path: Phleet/Control/PendingGate.swift

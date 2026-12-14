@@ -1,0 +1,257 @@
+import XCTest
+@testable import Phleet
+
+/// Decoding, fallbacks, API requests, and timeline loading for `AgentCardWidget`.
+final class WidgetCardTests: XCTestCase {
+
+    private func actions(_ control: FakeControlAPI, signedIn: Bool = true) -> QuickActions {
+        QuickActions(
+            credentialStore: InMemoryCredentialStore(credential: signedIn ? .fixture : nil),
+            controlAPI: control,
+            makeChatAPI: { _ in FakeFleetAPI() },
+            newIdentifier: { "id" }
+        )
+    }
+
+    // MARK: - Decoding & fallbacks
+
+    func testWidgetsFixtureDecodesAllThreeLayoutsAndDropsMalformedEntries() throws {
+        let cards = try ControlFixture.widgets()
+
+        // 4 valid cards survive; the 5th entry (missing `id`) is dropped without failing the list.
+        XCTAssertEqual(
+            cards.map(\.id),
+            ["provider-quotas", "release-velocity", "sprint-burn", "fallback-card"]
+        )
+
+        let quotas = try XCTUnwrap(cards.first { $0.id == WidgetCard.providerQuotasID })
+        XCTAssertEqual(quotas.title, "Provider Quotas")
+        XCTAssertEqual(quotas.subtitle, "3 providers")
+        XCTAssertEqual(quotas.accent, .blue)
+        XCTAssertEqual(quotas.icon, "gauge.with.dots.needle.67percent")
+        XCTAssertEqual(quotas.layout, .list)
+        XCTAssertTrue(quotas.readOnly)
+        XCTAssertEqual(quotas.createdByAgent, "system")
+        XCTAssertNotNil(quotas.updatedAt)
+        XCTAssertEqual(quotas.payload.rows.count, 3)
+        XCTAssertEqual(quotas.payload.rows[0].label, "Claude 5h")
+        XCTAssertEqual(quotas.payload.rows[0].value, "73% left · 1h")
+        XCTAssertEqual(quotas.payload.rows[0].progress ?? -1, 0.73, accuracy: 0.001)
+        XCTAssertEqual(quotas.payload.rows[0].tone, .good)
+        XCTAssertEqual(quotas.payload.rows[1].tone, .warn)
+        XCTAssertEqual(quotas.payload.rows[2].tone, .bad)
+
+        let metric = try XCTUnwrap(cards.first { $0.id == "release-velocity" })
+        XCTAssertEqual(metric.layout, .metric)
+        XCTAssertEqual(metric.accent, .green)
+        XCTAssertEqual(metric.payload.value, "14")
+        XCTAssertEqual(metric.payload.delta, "+4 vs last week")
+        XCTAssertEqual(metric.payload.rows.count, 2)
+        XCTAssertNotNil(metric.updatedAt, "7-digit fractional .NET timestamp parses")
+
+        let progress = try XCTUnwrap(cards.first { $0.id == "sprint-burn" })
+        XCTAssertEqual(progress.layout, .progress)
+        XCTAssertEqual(progress.accent, .purple)
+        XCTAssertEqual(progress.payload.value, "65%")
+        XCTAssertEqual(progress.payload.progress ?? -1, 0.65, accuracy: 0.001)
+        XCTAssertEqual(progress.resolvedIconName, WidgetCard.fallbackIconName)
+    }
+
+    func testUnknownEnumValuesMissingOptionalsAndProgressClampingFallBackGracefully() throws {
+        let cards = try ControlFixture.widgets()
+        let fallback = try XCTUnwrap(cards.first { $0.id == "fallback-card" })
+
+        XCTAssertEqual(fallback.accent, .blue)
+        XCTAssertEqual(fallback.layout, .list)
+        XCTAssertNil(fallback.subtitle)
+        XCTAssertNil(fallback.icon)
+        XCTAssertEqual(fallback.resolvedIconName, WidgetCard.fallbackIconName)
+        XCTAssertFalse(fallback.readOnly)
+        XCTAssertNil(fallback.createdByAgent)
+        XCTAssertNil(fallback.updatedAt)
+        XCTAssertEqual(fallback.payload.progress ?? -1, 1.0, accuracy: 0.0001)
+
+        // Blank-label row is dropped; out-of-range progress values are clamped into 0...1.
+        XCTAssertEqual(fallback.payload.rows.map(\.label), ["Clamped high", "Clamped low"])
+        XCTAssertEqual(fallback.payload.rows[0].progress ?? -1, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(fallback.payload.rows[0].tone, .neutral)
+        XCTAssertEqual(fallback.payload.rows[1].progress ?? -1, 0.0, accuracy: 0.0001)
+        XCTAssertEqual(fallback.payload.rows[1].tone, .neutral)
+    }
+
+    func testIconValidationAcceptsKnownSFSymbolsAndFallsBackForUnknownOrBlank() {
+        XCTAssertEqual(
+            WidgetCard.validatedIconName("gauge.with.dots.needle.67percent"),
+            "gauge.with.dots.needle.67percent"
+        )
+        XCTAssertEqual(
+            WidgetCard.validatedIconName("not.a.real.sf.symbol.xyz"),
+            WidgetCard.fallbackIconName
+        )
+        XCTAssertEqual(WidgetCard.validatedIconName("   "), WidgetCard.fallbackIconName)
+        XCTAssertEqual(WidgetCard.validatedIconName(nil), WidgetCard.fallbackIconName)
+    }
+
+    func testWidgetCardCodableRoundTripPreservesFields() throws {
+        let original = try XCTUnwrap(ControlFixture.widgets().first)
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(WidgetCard.self, from: data)
+        XCTAssertEqual(decoded, original)
+    }
+
+    // MARK: - Requests
+
+    func testWidgetRoutesEscapeIdentifierAndNeverCarrySecretsInURL() throws {
+        XCTAssertEqual(ControlRequest.widgetsPath, "/api/widgets")
+        XCTAssertEqual(ControlRequest.widgetPath(id: "provider-quotas"), "/api/widgets/provider-quotas")
+        XCTAssertEqual(ControlRequest.widgetPath(id: "team/a b"), "/api/widgets/team%2Fa%20b")
+
+        for path in [ControlRequest.widgetsPath, ControlRequest.widgetPath(id: "provider-quotas")] {
+            let request = try ControlRequest.make(
+                connection: .fixture,
+                method: "GET",
+                percentEncodedPath: path
+            )
+            let url = try XCTUnwrap(request.url?.absoluteString)
+            XCTAssertFalse(url.contains("access-token-1"))
+            XCTAssertFalse(url.contains("client-secret-1"))
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer access-token-1")
+        }
+    }
+
+    // MARK: - Timeline loading & states
+
+    func testDefaultUnconfiguredLoadPrefersProviderQuotasEvenWhenNotFirst() async throws {
+        let cards = try ControlFixture.widgets()
+        let reordered = Array(cards.reversed())
+        let control = FakeControlAPI()
+        control.widgetsResult = .success(reordered)
+
+        let content = await AgentCardContent.load(selectedId: nil, using: actions(control))
+
+        guard case .card(let card) = content.state else {
+            return XCTFail("expected a loaded card, got \(content)")
+        }
+        XCTAssertEqual(card.id, WidgetCard.providerQuotasID)
+        XCTAssertTrue(control.calls.contains(.fetchWidgets))
+    }
+
+    func testDefaultUnconfiguredLoadFallsBackToFirstCardWhenProviderQuotasIsAbsent() async throws {
+        let custom = try ControlFixture.widgets().filter { $0.id != WidgetCard.providerQuotasID }
+        let control = FakeControlAPI()
+        control.widgetsResult = .success(custom)
+
+        let content = await AgentCardContent.load(selectedId: nil, using: actions(control))
+
+        guard case .card(let card) = content.state else {
+            return XCTFail("expected first custom card, got \(content)")
+        }
+        XCTAssertEqual(card.id, "release-velocity")
+    }
+
+    func testDefaultLoadShowsEmptyWhenServerReturnsNoCardsOrOlderServerReturns404() async {
+        let emptyAPI = FakeControlAPI()
+        emptyAPI.widgetsResult = .success([])
+        let emptyContent = await AgentCardContent.load(selectedId: nil, using: actions(emptyAPI))
+        XCTAssertEqual(emptyContent, .empty)
+
+        let olderServer = FakeControlAPI()
+        olderServer.widgetsResult = .failure(ControlAPIError.refused(status: 404, message: nil))
+        let olderContent = await AgentCardContent.load(selectedId: nil, using: actions(olderServer))
+        XCTAssertEqual(olderContent, .empty)
+    }
+
+    func testSelectedCardFetchesByIdAndShowsNotFoundOn404() async throws {
+        let cards = try ControlFixture.widgets()
+        let control = FakeControlAPI()
+        control.widgetsResult = .success(cards)
+
+        let loaded = await AgentCardContent.load(
+            selectedId: "release-velocity",
+            selectedTitle: "Merged PRs",
+            using: actions(control)
+        )
+        guard case .card(let card) = loaded.state else {
+            return XCTFail("expected selected card, got \(loaded)")
+        }
+        XCTAssertEqual(card.id, "release-velocity")
+        XCTAssertTrue(control.calls.contains(.fetchWidget(id: "release-velocity")))
+
+        // Deleted card returning 404 maps to explicit `.notFound` state.
+        control.widgetResults["deleted-card"] = .failure(ControlAPIError.refused(status: 404, message: nil))
+        let missing = await AgentCardContent.load(
+            selectedId: "deleted-card",
+            selectedTitle: "Old Card",
+            using: actions(control)
+        )
+        XCTAssertEqual(missing, .notFound(cardTitle: "Old Card"))
+        XCTAssertTrue(missing.spokenLabel.contains("Old Card"))
+    }
+
+    func testSignedOutAndUnreachableStatesNeverFabricateCardData() async {
+        let noCredControl = FakeControlAPI()
+        let signedOut = await AgentCardContent.load(
+            selectedId: nil,
+            using: actions(noCredControl, signedIn: false)
+        )
+        XCTAssertEqual(signedOut, .signedOut)
+        XCTAssertTrue(noCredControl.calls.isEmpty)
+
+        let rejected = FakeControlAPI()
+        rejected.mintResults = [.failure(ControlAPIError.unauthorized)]
+        let rejectedContent = await AgentCardContent.load(selectedId: nil, using: actions(rejected))
+        XCTAssertEqual(rejectedContent, .signedOut)
+
+        let offline = FakeControlAPI()
+        offline.widgetsResult = .failure(ControlAPIError.transport("offline"))
+        let unreachable = await AgentCardContent.load(selectedId: nil, using: actions(offline))
+        XCTAssertEqual(unreachable, .unreachable)
+    }
+
+    func testGalleryExampleAndAllCatalogWordsResolveWithoutRawKeys() {
+        guard case .card(let example) = AgentCardContent.example.state else {
+            return XCTFail("example must be a card")
+        }
+        XCTAssertEqual(example.id, WidgetCard.providerQuotasID)
+        XCTAssertFalse(example.payload.rows.isEmpty)
+
+        let samples: [AgentCardContent] = [
+            .example,
+            .signedOut,
+            .unreachable,
+            .empty,
+            .notFound(cardTitle: "Sprint")
+        ]
+        for content in samples {
+            XCTAssertFalse(content.statusHeadline.isEmpty)
+            XCTAssertFalse(content.statusHeadline.contains("widget."), "raw key: \(content.statusHeadline)")
+            XCTAssertFalse(content.statusHeadline.contains("glance."), "raw key: \(content.statusHeadline)")
+            XCTAssertFalse(content.spokenLabel.contains("widget."), "raw key: \(content.spokenLabel)")
+            XCTAssertFalse(content.spokenLabel.contains("glance."), "raw key: \(content.spokenLabel)")
+        }
+
+        // Non-neutral tones carry spoken labels and symbols, never colour alone.
+        for tone in [WidgetTone.good, .warn, .bad] {
+            XCTAssertNotNil(tone.symbolName)
+            let label = tone.accessibleLabel ?? ""
+            XCTAssertFalse(label.isEmpty)
+            XCTAssertFalse(label.contains("widget."))
+        }
+        XCTAssertNil(WidgetTone.neutral.symbolName)
+        XCTAssertNil(WidgetTone.neutral.accessibleLabel)
+    }
+
+    func testRowLimitsRespectLayoutAndWidgetFamily() {
+        XCTAssertEqual(AgentCardContent.maxRows(for: .list, size: .small), 3)
+        XCTAssertEqual(AgentCardContent.maxRows(for: .list, size: .medium), 4)
+        XCTAssertEqual(AgentCardContent.maxRows(for: .list, size: .large), 6)
+
+        XCTAssertEqual(AgentCardContent.maxRows(for: .metric, size: .small), 2)
+        XCTAssertEqual(AgentCardContent.maxRows(for: .metric, size: .medium), 3)
+        XCTAssertEqual(AgentCardContent.maxRows(for: .metric, size: .large), 3)
+
+        XCTAssertEqual(AgentCardContent.maxRows(for: .progress, size: .small), 1)
+        XCTAssertEqual(AgentCardContent.maxRows(for: .progress, size: .medium), 2)
+        XCTAssertEqual(AgentCardContent.maxRows(for: .progress, size: .large), 4)
+    }
+}

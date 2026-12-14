@@ -180,6 +180,14 @@ protocol ControlAPIClient {
 
     /// `GET /api/chat/agents` — the agents a person can chat with.
     func chatAgents(_ connection: ControlConnection) async throws -> ChatAgentList
+
+    // MARK: - Widget cards
+
+    /// `GET /api/widgets` — declarative widget cards (including built-in `provider-quotas`).
+    func fetchWidgets(_ connection: ControlConnection) async throws -> [WidgetCard]
+
+    /// `GET /api/widgets/{id}` — a single widget card, or `nil` when missing/deleted (404).
+    func fetchWidget(_ connection: ControlConnection, id: String) async throws -> WidgetCard?
 }
 
 /// What registering a device returned. The secret is stored in the Keychain and nowhere else.
@@ -288,6 +296,11 @@ enum ControlRequest {
     static let mintTokenPath = "/api/auth/token"
     static let chatAgentsPath = "/api/chat/agents"
     static let providerQuotasPath = "/api/setup/providers/quota"
+    static let widgetsPath = "/api/widgets"
+
+    static func widgetPath(id: String) -> String {
+        "/api/widgets/" + escaped(id)
+    }
 
     static func revokeDevicePath(deviceId: String) -> String {
         "/api/auth/devices/" + escaped(deviceId) + "/revoke"

@@ -19,6 +19,7 @@ struct RootView: View {
     }
 
     @Environment(AppEnvironment.self) private var appEnvironment
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var selection: Pane = .fleet
     @State private var fleetPath = NavigationPath()
@@ -45,6 +46,11 @@ struct RootView: View {
             fleetPath = NavigationPath()
             runsPath = NavigationPath()
             chatPath = NavigationPath()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                appEnvironment.glance.refreshAgentCards()
+            }
         }
     }
 

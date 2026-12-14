@@ -73,6 +73,12 @@ enum ControlFixture {
             .decode(LossyList<ProviderQuota>.self, from: data("provider-quotas"))
             .items
     }
+
+    static func widgets() throws -> [WidgetCard] {
+        try JSONDecoder()
+            .decode(WidgetCardsResponse.self, from: data("widgets"))
+            .widgets
+    }
 }
 
 extension ControlConnection {

@@ -481,6 +481,40 @@ final class URLSessionControlAPIClient: ControlAPIClient {
         return try Self.decode(data, decoder)
     }
 
+    // MARK: - Widget cards
+
+    func fetchWidgets(_ connection: ControlConnection) async throws -> [WidgetCard] {
+        let request = try ControlRequest.make(
+            connection: connection,
+            method: "GET",
+            percentEncodedPath: ControlRequest.widgetsPath
+        )
+        do {
+            let data = try await perform(request)
+            let response: WidgetCardsResponse = try Self.decode(data, decoder)
+            return response.widgets
+        } catch ControlAPIError.refused(status: 404, message: _),
+                ControlAPIError.refused(status: 405, message: _) {
+            // Older orchestrators that do not expose `/api/widgets` degrade to an empty list.
+            return []
+        }
+    }
+
+    func fetchWidget(_ connection: ControlConnection, id: String) async throws -> WidgetCard? {
+        let request = try ControlRequest.make(
+            connection: connection,
+            method: "GET",
+            percentEncodedPath: ControlRequest.widgetPath(id: id)
+        )
+        do {
+            let data = try await perform(request)
+            return try Self.decode(data, decoder)
+        } catch ControlAPIError.refused(status: 404, message: _),
+                ControlAPIError.refused(status: 405, message: _) {
+            return nil
+        }
+    }
+
     // MARK: - Plumbing
 
     private func encode<Body: Encodable>(_ body: Body) throws -> Data {

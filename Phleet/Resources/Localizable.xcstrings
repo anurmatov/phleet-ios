@@ -7498,6 +7498,162 @@
           }
         }
       }
+    },
+    "widget.card.ago" : {
+      "comment" : "Widget: follows a relative updatedAt duration.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ago"
+          }
+        }
+      }
+    },
+    "widget.card.description" : {
+      "comment" : "Description of AgentCardWidget in the widget gallery.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pin live provider quotas or a custom card authored by your agents."
+          }
+        }
+      }
+    },
+    "widget.card.empty" : {
+      "comment" : "Widget: server answered with no widget cards.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No widget cards yet"
+          }
+        }
+      }
+    },
+    "widget.card.entity.type" : {
+      "comment" : "AppEntity type name for a selectable widget card.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Widget Card"
+          }
+        }
+      }
+    },
+    "widget.card.intent.card" : {
+      "comment" : "Edit Widget parameter label for choosing which card to display.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Card"
+          }
+        }
+      }
+    },
+    "widget.card.intent.description" : {
+      "comment" : "Description of the Edit Widget configuration intent.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a card to show on your Home Screen."
+          }
+        }
+      }
+    },
+    "widget.card.intent.title" : {
+      "comment" : "Title of the Edit Widget configuration intent.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select Widget Card"
+          }
+        }
+      }
+    },
+    "widget.card.name" : {
+      "comment" : "Display name of AgentCardWidget in the widget gallery.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent Card"
+          }
+        }
+      }
+    },
+    "widget.card.notFound" : {
+      "comment" : "Widget: the configured card was deleted or is missing (404).",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Card unavailable"
+          }
+        }
+      }
+    },
+    "widget.card.notFound.hint" : {
+      "comment" : "Widget: guidance when the configured card no longer exists.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit widget to choose another card."
+          }
+        }
+      }
+    },
+    "widget.tone.bad" : {
+      "comment" : "Accessible label for a widget row with bad/critical tone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Critical"
+          }
+        }
+      }
+    },
+    "widget.tone.good" : {
+      "comment" : "Accessible label for a widget row with good/healthy tone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
+    },
+    "widget.tone.warn" : {
+      "comment" : "Accessible label for a widget row with warning tone.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warning"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
