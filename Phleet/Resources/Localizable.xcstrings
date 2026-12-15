@@ -7499,18 +7499,6 @@
         }
       }
     },
-    "widget.card.ago" : {
-      "comment" : "Widget: follows a relative updatedAt duration.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ago"
-          }
-        }
-      }
-    },
     "widget.card.description" : {
       "comment" : "Description of AgentCardWidget in the widget gallery.",
       "extractionState" : "manual",
@@ -7615,6 +7603,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Edit widget to choose another card."
+          }
+        }
+      }
+    },
+    "widget.card.refresh" : {
+      "comment" : "Widget: accessible label for reloading agent cards.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh widget"
           }
         }
       }
