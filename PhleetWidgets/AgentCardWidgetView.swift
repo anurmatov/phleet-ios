@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -16,6 +17,7 @@ struct AgentCardWidgetView: View {
         }
     }
 
+    // Label the content and refresh separately so VoiceOver can activate the button.
     var body: some View {
         Group {
             switch entry.content.state {
@@ -27,31 +29,39 @@ struct AgentCardWidgetView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .containerBackground(.fill.tertiary, for: .widget)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(entry.content.spokenLabel)
     }
 
     // MARK: - Non-card states
 
     private var statusView: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: entry.content.statusSymbolName)
-                .font(.title2)
-                .foregroundStyle(.secondary)
+            HStack {
+                Image(systemName: entry.content.statusSymbolName)
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 4)
+                if entry.content.state != .signedOut {
+                    refreshButton
+                }
+            }
             Text(verbatim: entry.content.statusHeadline)
                 .font(.subheadline)
                 .fontWeight(.medium)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(Text(verbatim: entry.content.spokenLabel))
             if let detail = entry.content.statusDetail {
                 Text(verbatim: detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                    .accessibilityHidden(true)
             }
             Spacer(minLength: 0)
             Text(entry.date, style: .time)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
     }
 
@@ -64,19 +74,23 @@ struct AgentCardWidgetView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     header(card)
                     subtitleText(subtitle)
+                        .accessibilityHidden(true)
                 }
             } else {
                 header(card)
             }
 
-            switch card.layout {
-            case .metric:
-                metricBody(card)
-            case .list:
-                listBody(card)
-            case .progress:
-                progressBody(card)
+            Group {
+                switch card.layout {
+                case .metric:
+                    metricBody(card)
+                case .list:
+                    listBody(card)
+                case .progress:
+                    progressBody(card)
+                }
             }
+            .accessibilityHidden(true)
         }
     }
 
@@ -84,16 +98,32 @@ struct AgentCardWidgetView: View {
         HStack(spacing: 4) {
             Image(systemName: card.resolvedIconName)
                 .foregroundStyle(card.accent.color)
+                .accessibilityHidden(true)
             Text(verbatim: card.title)
                 .lineLimit(1)
+                .accessibilityLabel(Text(verbatim: entry.content.spokenLabel))
             Spacer(minLength: 4)
             Text(card.updatedAt ?? entry.date, style: .time)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .fixedSize()
+                .accessibilityHidden(true)
+            refreshButton
         }
         .font(.subheadline.weight(.semibold))
+    }
+
+    private var refreshButton: some View {
+        Button(intent: RefreshAgentCardIntent()) {
+            Image(systemName: "arrow.clockwise")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(width: 20, height: 16)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("widget.card.refresh"))
     }
 
     private func subtitleText(_ subtitle: String) -> some View {

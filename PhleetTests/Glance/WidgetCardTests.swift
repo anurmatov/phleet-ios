@@ -257,6 +257,15 @@ final class WidgetCardTests: XCTestCase {
         )
     }
 
+    func testRefreshIntentReloadsOnlyAgentCardsWithoutOpeningTheApp() {
+        var kinds: [String] = []
+        _ = RefreshAgentCardIntent().perform { kinds.append($0) }
+
+        XCTAssertEqual(kinds, [AgentCardContent.widgetKind])
+        XCTAssertFalse(RefreshAgentCardIntent.openAppWhenRun)
+        XCTAssertEqual(String(localized: "widget.card.refresh", bundle: .main), "Refresh widget")
+    }
+
     func testRowLimitsRespectLayoutAndWidgetFamily() {
         XCTAssertEqual(AgentCardContent.maxRows(for: .list, size: .small), 3)
         XCTAssertEqual(AgentCardContent.maxRows(for: .list, size: .medium), 5)

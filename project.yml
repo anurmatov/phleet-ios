@@ -78,6 +78,7 @@ targets:
         buildPhase: resources
       - path: Phleet/Glance/GlanceContent.swift
       - path: Phleet/Glance/AgentCardContent.swift
+      - path: Phleet/Glance/RefreshAgentCardIntent.swift
       - path: Phleet/Shortcuts/QuickActions.swift
       - path: Phleet/Credentials/CredentialStore.swift
       - path: Phleet/Credentials/DeviceCredential.swift
