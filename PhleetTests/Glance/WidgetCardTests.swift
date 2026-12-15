@@ -241,9 +241,25 @@ final class WidgetCardTests: XCTestCase {
         XCTAssertNil(WidgetTone.neutral.accessibleLabel)
     }
 
+    func testSpokenLabelUsesRoundedProgressOnlyWhenTheRowHasNoValue() {
+        let card = WidgetCard(
+            id: "build",
+            title: "Build",
+            layout: .list,
+            payload: WidgetCardPayload(rows: [
+                WidgetCardRow(label: "Compile", progress: 0.654),
+                WidgetCardRow(label: "Tests", value: "Almost done", progress: 0.8)
+            ])
+        )
+        XCTAssertEqual(
+            AgentCardContent(state: .card(card)).spokenLabel,
+            "Build. Compile, 65%. Tests, Almost done"
+        )
+    }
+
     func testRowLimitsRespectLayoutAndWidgetFamily() {
         XCTAssertEqual(AgentCardContent.maxRows(for: .list, size: .small), 3)
-        XCTAssertEqual(AgentCardContent.maxRows(for: .list, size: .medium), 4)
+        XCTAssertEqual(AgentCardContent.maxRows(for: .list, size: .medium), 5)
         XCTAssertEqual(AgentCardContent.maxRows(for: .list, size: .large), 6)
 
         XCTAssertEqual(AgentCardContent.maxRows(for: .metric, size: .small), 2)

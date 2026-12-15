@@ -59,8 +59,15 @@ struct AgentCardWidgetView: View {
 
     @ViewBuilder
     private func cardView(_ card: WidgetCard) -> some View {
-        VStack(alignment: .leading, spacing: cardSize == .small ? 5 : 7) {
-            header(card)
+        VStack(alignment: .leading, spacing: cardSize == .large ? 7 : 4) {
+            if cardSize == .large, let subtitle = card.subtitle {
+                VStack(alignment: .leading, spacing: 1) {
+                    header(card)
+                    subtitleText(subtitle)
+                }
+            } else {
+                header(card)
+            }
 
             switch card.layout {
             case .metric:
@@ -70,37 +77,53 @@ struct AgentCardWidgetView: View {
             case .progress:
                 progressBody(card)
             }
-
-            Spacer(minLength: 0)
-            footer(card)
         }
     }
 
     private func header(_ card: WidgetCard) -> some View {
-        HStack(alignment: .center, spacing: 6) {
+        HStack(spacing: 4) {
             Image(systemName: card.resolvedIconName)
-                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(card.accent.color)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: card.title)
-                    .font(.headline)
-                    .lineLimit(1)
-                if cardSize != .small, let subtitle = card.subtitle {
-                    Text(verbatim: subtitle)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
+            Text(verbatim: card.title)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(card.updatedAt ?? entry.date, style: .time)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .fixedSize()
         }
+        .font(.subheadline.weight(.semibold))
+    }
+
+    private func subtitleText(_ subtitle: String) -> some View {
+        Text(verbatim: subtitle)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
     }
 
     @ViewBuilder
     private func metricBody(_ card: WidgetCard) -> some View {
+        let rows = Array(card.payload.rows.prefix(AgentCardContent.maxRows(for: .metric, size: cardSize)))
+        if cardSize == .medium, !rows.isEmpty {
+            HStack(alignment: .top, spacing: 12) {
+                metricValue(card)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                cardRows(rows, accent: card.accent.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            metricValue(card)
+            cardRows(rows, accent: card.accent.color)
+        }
+    }
+
+    private func metricValue(_ card: WidgetCard) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             if let value = card.payload.value {
                 Text(verbatim: value)
-                    .font(cardSize == .small ? .title2 : .largeTitle)
+                    .font(cardSize == .small ? .title2 : cardSize == .medium ? .title : .largeTitle)
                     .fontWeight(.semibold)
                     .monospacedDigit()
                     .lineLimit(1)
@@ -113,14 +136,8 @@ struct AgentCardWidgetView: View {
                     .foregroundStyle(card.accent.color)
                     .lineLimit(1)
             }
-        }
-
-        let rows = Array(card.payload.rows.prefix(AgentCardContent.maxRows(for: .metric, size: cardSize)))
-        if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    rowView(row, accent: card.accent.color)
-                }
+            if cardSize == .medium, let subtitle = card.subtitle {
+                subtitleText(subtitle)
             }
         }
     }
@@ -136,11 +153,7 @@ struct AgentCardWidgetView: View {
                     .lineLimit(2)
             }
         } else {
-            VStack(alignment: .leading, spacing: cardSize == .small ? 5 : 6) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    rowView(row, accent: card.accent.color)
-                }
-            }
+            cardRows(rows, accent: card.accent.color, compact: cardSize == .medium)
         }
     }
 
@@ -172,58 +185,53 @@ struct AgentCardWidgetView: View {
         }
 
         let rows = Array(card.payload.rows.prefix(AgentCardContent.maxRows(for: .progress, size: cardSize)))
+        cardRows(rows, accent: card.accent.color)
+    }
+
+    @ViewBuilder
+    private func cardRows(_ rows: [WidgetCardRow], accent: Color, compact: Bool = false) -> some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    rowView(row, accent: card.accent.color)
+                    rowView(row, accent: accent, compact: compact)
                 }
             }
         }
     }
 
-    private func rowView(_ row: WidgetCardRow, accent: Color) -> some View {
+    private func rowView(_ row: WidgetCardRow, accent: Color, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 if let symbol = row.tone.symbolName {
                     Image(systemName: symbol)
-                        .font(.caption2)
                         .foregroundStyle(row.tone.color)
                 }
                 Text(verbatim: row.label)
-                    .font(.caption)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if let value = row.value {
                     Text(verbatim: value)
-                        .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(row.tone.color)
                         .lineLimit(1)
                 }
             }
+            // A medium card has room for five 12pt text lines plus the bars and row gaps.
+            .font(compact ? .system(size: 10) : .caption)
+            .frame(height: compact ? 12 : nil)
             if let progress = row.progress {
-                ProgressView(value: progress, total: 1.0)
-                    .progressViewStyle(.linear)
-                    .tint(row.tone == .neutral ? accent : row.tone.color)
-                    .scaleEffect(x: 1, y: 0.75, anchor: .center)
+                GeometryReader { geometry in
+                    let fraction = CGFloat(min(max(progress, 0), 1))
+                    Capsule()
+                        .fill(Color.secondary.opacity(0.2))
+                        .overlay(alignment: .leading) {
+                            Capsule()
+                                .fill(row.tone == .neutral ? accent : row.tone.color)
+                                .frame(width: geometry.size.width * fraction)
+                        }
+                }
+                .frame(height: 3)
             }
-        }
-    }
-
-    @ViewBuilder
-    private func footer(_ card: WidgetCard) -> some View {
-        if let updatedAt = card.updatedAt {
-            HStack(spacing: 3) {
-                Text(updatedAt, style: .relative)
-                Text("widget.card.ago")
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-        } else {
-            Text(entry.date, style: .time)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
         }
     }
 }

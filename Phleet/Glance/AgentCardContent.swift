@@ -74,7 +74,7 @@ struct AgentCardContent: Equatable, Sendable {
     static func maxRows(for layout: WidgetLayout, size: AgentCardSize) -> Int {
         switch (layout, size) {
         case (.list, .small): return 3
-        case (.list, .medium): return 4
+        case (.list, .medium): return 5
         case (.list, .large): return 6
         case (.metric, .small): return 2
         case (.metric, .medium), (.metric, .large): return 3
@@ -176,7 +176,11 @@ struct AgentCardContent: Equatable, Sendable {
             }
             for row in card.payload.rows {
                 var rowParts = [row.label]
-                if let value = row.value { rowParts.append(value) }
+                if let value = row.value {
+                    rowParts.append(value)
+                } else if let progress = row.progress {
+                    rowParts.append("\(Int((progress * 100).rounded()))%")
+                }
                 if let tone = row.tone.accessibleLabel { rowParts.append(tone) }
                 parts.append(rowParts.joined(separator: ", "))
             }
