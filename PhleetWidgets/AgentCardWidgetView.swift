@@ -137,10 +137,10 @@ struct AgentCardWidgetView: View {
     private func metricBody(_ card: WidgetCard) -> some View {
         let rows = Array(card.payload.rows.prefix(AgentCardContent.maxRows(for: .metric, size: cardSize)))
         if cardSize == .medium, !rows.isEmpty {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
                 metricValue(card)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                cardRows(rows, accent: card.accent.color)
+                    .frame(maxWidth: 104, alignment: .leading)
+                cardRows(rows, accent: card.accent.color, compact: true, valuePriority: 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
@@ -219,17 +219,22 @@ struct AgentCardWidgetView: View {
     }
 
     @ViewBuilder
-    private func cardRows(_ rows: [WidgetCardRow], accent: Color, compact: Bool = false) -> some View {
+    private func cardRows(
+        _ rows: [WidgetCardRow],
+        accent: Color,
+        compact: Bool = false,
+        valuePriority: Double = 0
+    ) -> some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    rowView(row, accent: accent, compact: compact)
+                    rowView(row, accent: accent, compact: compact, valuePriority: valuePriority)
                 }
             }
         }
     }
 
-    private func rowView(_ row: WidgetCardRow, accent: Color, compact: Bool) -> some View {
+    private func rowView(_ row: WidgetCardRow, accent: Color, compact: Bool, valuePriority: Double) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 if let symbol = row.tone.symbolName {
@@ -244,6 +249,7 @@ struct AgentCardWidgetView: View {
                         .monospacedDigit()
                         .foregroundStyle(row.tone.color)
                         .lineLimit(1)
+                        .layoutPriority(valuePriority)
                 }
             }
             // A medium card has room for five 12pt text lines plus the bars and row gaps.
