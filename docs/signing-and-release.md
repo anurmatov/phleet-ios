@@ -1,8 +1,8 @@
 # Signing and release
 
 Everything on this page is operator-owned. **None of these values is in this repository, and
-none may ever be committed.** They are supplied to `release.yml` at run time as GitHub secrets
-and repository variables.
+none may ever be committed.** They are supplied to `release.yml` at run time from the protected GitHub Environment `release`
+and the repository variable `DEVELOPMENT_TEAM`.
 
 ## The signing model
 
@@ -22,15 +22,15 @@ half-way through building a keychain.
 
 | Input | Kind | Purpose |
 |---|---|---|
-| `APP_STORE_CONNECT_KEY_ID` | secret | App Store Connect API key identifier |
-| `APP_STORE_CONNECT_ISSUER_ID` | secret | App Store Connect issuer identifier |
-| `APP_STORE_CONNECT_PRIVATE_KEY` | secret | base64-encoded `.p8` |
-| `DISTRIBUTION_CERTIFICATE_P12` | secret | base64-encoded distribution certificate |
-| `DISTRIBUTION_CERTIFICATE_PASSWORD` | secret | password for the certificate above |
-| `PROVISIONING_PROFILE` | secret | base64-encoded `.mobileprovision` for the app, `com.anvarlab.phleet` |
-| `PROVISIONING_PROFILE_WIDGETS` | secret | the same for the widget, `com.anvarlab.phleet.widgets` |
-| `PROVISIONING_PROFILE_SHARE` | secret | the same for the share sheet, `com.anvarlab.phleet.share` |
-| `KEYCHAIN_PASSWORD` | secret | password for the temporary keychain the job creates and deletes |
+| `APP_STORE_CONNECT_KEY_ID` | `release` environment secret | App Store Connect API key identifier |
+| `APP_STORE_CONNECT_ISSUER_ID` | `release` environment secret | App Store Connect issuer identifier |
+| `APP_STORE_CONNECT_PRIVATE_KEY` | `release` environment secret | base64-encoded `.p8` |
+| `DISTRIBUTION_CERTIFICATE_P12` | `release` environment secret | base64-encoded distribution certificate |
+| `DISTRIBUTION_CERTIFICATE_PASSWORD` | `release` environment secret | password for the certificate above |
+| `PROVISIONING_PROFILE` | `release` environment secret | base64-encoded `.mobileprovision` for the app, `com.anvarlab.phleet` |
+| `PROVISIONING_PROFILE_WIDGETS` | `release` environment secret | the same for the widget, `com.anvarlab.phleet.widgets` |
+| `PROVISIONING_PROFILE_SHARE` | `release` environment secret | the same for the share sheet, `com.anvarlab.phleet.share` |
+| `KEYCHAIN_PASSWORD` | `release` environment secret | password for the temporary keychain the job creates and deletes |
 | `DEVELOPMENT_TEAM` | repository variable | Apple team identifier, supplied at run time |
 
 `DEVELOPMENT_TEAM` is a repository *variable* rather than a secret because a team identifier is
@@ -130,7 +130,10 @@ account has to do them.
 ### Repository settings
 
 - [ ] Enable **secret scanning** and **push protection** (Settings → Code security)
-- [ ] Add the nine secrets above (Settings → Secrets and variables → Actions → Secrets)
+- [ ] In Settings → Environments → **release**, choose **Selected branches and tags** and add
+      only the `main` branch as a deployment rule (no tag rules).
+- [ ] Store the nine secrets above in **release** → **Environment secrets**, not as repository
+      Actions secrets. Remove any repository-level copies after the environment is configured.
 - [ ] Add `DEVELOPMENT_TEAM` as a repository **variable**, not a secret
 - [ ] Confirm `ci.yml` still passes on a pull request from a fork — it must, because it
       references no secret at all
@@ -167,5 +170,5 @@ CI cannot establish any of the following, and a pull request that reports them a
 making a false claim. They are verified by a person, on hardware:
 
 - a local signed build on the operator's Mac
-- a real `release.yml` run with all eight inputs present, producing a private TestFlight build
+- a real `release.yml` run from `main` with all ten inputs present, producing a private TestFlight build
 - VoiceOver navigation and Dynamic Type rendering at `.accessibility3` and above on a device
