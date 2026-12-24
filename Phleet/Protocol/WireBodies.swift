@@ -72,6 +72,20 @@ struct SubmissionBody: Equatable, Sendable, Encodable {
     /// which leaves the key out of the body.
     var replyToEventId: String?
 
+    /// Only a positive dictation hint is sent; older servers can ignore this additive field.
+    let transcribed: Bool?
+
+    init(type: SubmissionType, submissionId: String, idempotencyKey: String, text: String,
+         attachments: [SubmissionAttachmentRef]? = nil, replyToEventId: String? = nil, transcribed: Bool? = nil) {
+        self.type = type
+        self.submissionId = submissionId
+        self.idempotencyKey = idempotencyKey
+        self.text = text
+        self.attachments = attachments
+        self.replyToEventId = replyToEventId
+        self.transcribed = transcribed == true ? true : nil
+    }
+
     private enum CodingKeys: String, CodingKey {
         case protocolVersion = "protocol"
         case type
@@ -80,6 +94,7 @@ struct SubmissionBody: Equatable, Sendable, Encodable {
         case text
         case attachments
         case replyToEventId
+        case transcribed
     }
 }
 

@@ -70,7 +70,7 @@ final class AppEnvironment {
     /// Held here, above everything sign-out tears down, so signing out cannot silently discard a
     /// message someone typed — and one per agent, so a message typed to one agent is never sitting
     /// in another agent's composer.
-    private var drafts: [String: String] = [:]
+    private var drafts: [String: ChatDraft] = [:]
 
     // MARK: - Dependencies
 
@@ -428,12 +428,32 @@ final class AppEnvironment {
 
     // MARK: - Drafts
 
+    struct ChatDraft {
+        var text = ""
+        var transcribed = false
+    }
+
     func draft(for agentName: String) -> String {
-        drafts[agentName] ?? ""
+        drafts[agentName]?.text ?? ""
     }
 
     func setDraft(_ text: String, for agentName: String) {
-        drafts[agentName] = text.isEmpty ? nil : text
+        drafts[agentName] = text.isEmpty ? nil
+            : ChatDraft(text: text, transcribed: drafts[agentName]?.transcribed ?? false)
+    }
+
+    func appendDictation(_ words: String, for agentName: String) {
+        let current = draft(for: agentName)
+        let separator = current.isEmpty || current.last?.isWhitespace == true ? "" : " "
+        drafts[agentName] = ChatDraft(text: current + separator + words, transcribed: true)
+    }
+
+    func takeDraft(for agentName: String) -> ChatDraft {
+        drafts.removeValue(forKey: agentName) ?? ChatDraft()
+    }
+
+    func restoreDraft(_ draft: ChatDraft, for agentName: String) {
+        if drafts[agentName] == nil, !draft.text.isEmpty { drafts[agentName] = draft }
     }
 
     // MARK: - Notifications

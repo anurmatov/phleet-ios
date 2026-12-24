@@ -118,6 +118,7 @@ final class ConversationModel {
         var attachments: [SubmissionAttachmentRef] = []
         /// The `eventId` of the message it answers. A retry answers the same one.
         var replyToEventId: String?
+        var transcribed = false
     }
 
     enum CycleOutcome: Equatable, Sendable {
@@ -388,6 +389,10 @@ final class ConversationModel {
         return true
     }
 
+    func reportVideoTooLarge() {
+        attachmentFailure = .fileTooLarge
+    }
+
     /// A file's name as a label: its last path component, at most 120 characters, and `file`
     /// when nothing is left.
     nonisolated static func label(forFileNamed name: String) -> String {
@@ -409,7 +414,7 @@ final class ConversationModel {
     /// upload that fails sends nothing: the words and the images stay in the composer, and
     /// `nil` comes back with `attachmentFailure` saying why.
     @discardableResult
-    func send(_ text: String) async -> PendingSubmission? {
+    func send(_ text: String, transcribed: Bool = false) async -> PendingSubmission? {
         sendFailure = nil
         attachmentFailure = nil
 
@@ -481,7 +486,8 @@ final class ConversationModel {
             idempotencyKey: newIdentifier(),
             text: text,
             attachments: references,
-            replyToEventId: replyingTo?.eventId
+            replyToEventId: replyingTo?.eventId,
+            transcribed: transcribed
         )
         pending[submission.submissionId] = submission
         machine.registerLocalSubmission(
@@ -620,7 +626,7 @@ final class ConversationModel {
                 }
             }
         }
-        return await send(previous.text)
+        return await send(previous.text, transcribed: previous.transcribed)
     }
 
     private func post(_ submission: PendingSubmission) async {
@@ -635,7 +641,8 @@ final class ConversationModel {
             idempotencyKey: submission.idempotencyKey,
             text: submission.text,
             attachments: submission.attachments.isEmpty ? nil : submission.attachments,
-            replyToEventId: submission.replyToEventId
+            replyToEventId: submission.replyToEventId,
+            transcribed: submission.transcribed
         )
 
         do {

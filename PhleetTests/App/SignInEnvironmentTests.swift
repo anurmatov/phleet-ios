@@ -305,6 +305,23 @@ final class SignInEnvironmentTests: XCTestCase {
         XCTAssertEqual(environment.draft(for: "planner"), "", "never another agent's draft")
     }
 
+    func testDictationHintFollowsOnlyTheCurrentDraft() {
+        let environment = makeEnvironment(store: InMemoryCredentialStore(credential: .fixture))
+        environment.setDraft("typed", for: "agent1")
+        environment.appendDictation("spoken", for: "agent1")
+        XCTAssertEqual(environment.draft(for: "agent1"), "typed spoken")
+        let outgoing = environment.takeDraft(for: "agent1")
+        XCTAssertTrue(outgoing.transcribed)
+        XCTAssertFalse(environment.takeDraft(for: "agent1").transcribed)
+
+        environment.restoreDraft(outgoing, for: "agent1")
+        XCTAssertTrue(environment.takeDraft(for: "agent1").transcribed)
+        environment.appendDictation("spoken", for: "agent1")
+        environment.setDraft("", for: "agent1")
+        environment.setDraft("typed again", for: "agent1")
+        XCTAssertFalse(environment.takeDraft(for: "agent1").transcribed)
+    }
+
     // MARK: - The scripted backend
 
     func testTheScriptedBackendNeverTouchesTheKeychain() {

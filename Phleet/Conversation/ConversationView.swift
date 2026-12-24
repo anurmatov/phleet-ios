@@ -15,7 +15,6 @@ struct ConversationView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let model: ConversationModel
     var speech: SessionSpeech = .disabled
@@ -32,6 +31,10 @@ struct ConversationView: View {
     @State private var showsPhotoLibrary = false
     @State private var showsCamera = false
     @State private var showsFileImporter = false
+    @State private var showsExpandedDraft = false
+    @State private var draftIsTall = false
+    @State private var pickerTask: Task<Void, Never>?
+    @ScaledMetric(relativeTo: .body) private var tallDraftHeight: CGFloat = 50
 
     @FocusState private var composerFocused: Bool
 
@@ -74,7 +77,11 @@ struct ConversationView: View {
         .onChange(of: pickedItems) { _, items in
             addPicked(items)
         }
-        .onDisappear { model.speechAudio.cancel() }
+        .onDisappear {
+            model.speechAudio.cancel()
+            pickerTask?.cancel()
+        }
+        .sheet(isPresented: $showsExpandedDraft) { expandedDraft(draft: draft) }
         .onChange(of: scenePhase) { _, newPhase in
             // One coalesced write on the way out, so a cursor is not left behind by a session
             // that ended between windows.
@@ -311,11 +318,9 @@ struct ConversationView: View {
             if model.speechAudio.state == .recording {
                 Label("conversation.speech.recording", systemImage: "waveform")
                     .font(.caption)
-            } else if model.speechAudio.state == .transcribing {
-                ProgressView("conversation.speech.transcribing")
-                    .font(.caption)
             }
 
+            stopButton
             composerControls(draft: draft)
 
             if model.attachmentsUnsupported {
@@ -421,7 +426,8 @@ struct ConversationView: View {
             if image.isFile {
                 // A file is named, never drawn.
                 VStack(spacing: 4) {
-                    Image(systemName: "doc")
+                    Image(systemName: UTType(filenameExtension: (image.fileName as NSString).pathExtension)?
+                        .conforms(to: .movie) == true ? "video" : "doc")
                     Text(verbatim: image.fileName)
                         .font(.caption2)
                         .lineLimit(1)
@@ -467,45 +473,86 @@ struct ConversationView: View {
         }
     }
 
-    /// Reflows vertically at accessibility sizes rather than truncating.
-    @ViewBuilder
     private func composerControls(draft: Binding<String>) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 8) {
-                composerField(draft: draft)
-                HStack(spacing: 12) {
-                    imagePicker
-                    dictationButton(draft: draft)
-                    stopButton
-                    sendButton(draft: draft)
+        let heightThreshold = tallDraftHeight
+        return HStack(alignment: .bottom, spacing: 6) {
+            imagePicker
+            VStack(alignment: .trailing, spacing: 2) {
+                if draftIsTall || draft.wrappedValue.contains(where: \.isNewline) {
+                    Button {
+                        composerFocused = false
+                        showsExpandedDraft = true
+                    } label: {
+                        Label("conversation.composer.expand", systemImage: "arrow.up.left.and.arrow.down.right")
+                            .labelStyle(.iconOnly)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
                 }
-            }
-        } else {
-            HStack(spacing: 8) {
-                imagePicker
                 composerField(draft: draft)
-                dictationButton(draft: draft)
-                stopButton
-                sendButton(draft: draft)
+                    .onGeometryChange(for: Bool.self) { geometry in
+                        geometry.size.height >= heightThreshold
+                    } action: { isTall in
+                        draftIsTall = isTall
+                    }
             }
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity)
+            trailingAction(draft: draft)
+        }
+        .padding(4)
+        .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 20))
+        .animation(.easeInOut(duration: 0.15), value: draftIsTall)
+        .overlay {
+            RoundedRectangle(cornerRadius: 20).strokeBorder(.quaternary)
+                .allowsHitTesting(false)
         }
     }
 
+    private func expandedDraft(draft: Binding<String>) -> some View {
+        NavigationStack {
+            TextEditor(text: draft)
+                .padding(.horizontal)
+                .accessibilityLabel(AccessibilityIdentifier.conversationComposer.localizedLabel)
+                .navigationTitle(Text("conversation.composer.expandedTitle"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("conversation.composer.expandedDone") { showsExpandedDraft = false }
+                    }
+                }
+        }
+        .presentationDetents([.large])
+    }
+
     @ViewBuilder
-    private func dictationButton(draft: Binding<String>) -> some View {
-        if speech.stt {
-            let state = model.speechAudio.state
-            let working = state == .recording || state == .requestingPermission || state == .transcribing
-            let title: LocalizedStringKey = working ? "conversation.speech.stopDictation" : "conversation.speech.dictate"
+    private func trailingAction(draft: Binding<String>) -> some View {
+        let action = ComposerAction.select(text: draft.wrappedValue, hasAttachments: !model.draftImages.isEmpty,
+                                            stt: speech.stt, state: model.speechAudio.state)
+        if action == .send {
+            sendButton(draft: draft)
+        } else {
+            let title: LocalizedStringKey = action == .mic ? "conversation.speech.dictate"
+                : action == .stopRecording ? "conversation.speech.stopDictation" : "conversation.speech.cancelDictation"
             Button {
+                let environment = appEnvironment
+                let name = model.agent.agentName
                 model.speechAudio.toggleDictation { words in
-                    let current = draft.wrappedValue
-                    draft.wrappedValue = current.isEmpty || current.last?.isWhitespace == true
-                        ? current + words : current + " " + words
+                    environment.appendDictation(words, for: name)
                 }
             } label: {
-                Label(title, systemImage: working ? "stop.circle" : "mic").labelStyle(.iconOnly)
+                if action == .cancelDictation {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: 36, height: 36)
+                } else {
+                    Image(systemName: action == .mic ? "mic" : "stop.circle.fill")
+                        .foregroundStyle(action == .mic ? Color.accentColor : .red)
+                        .frame(width: 36, height: 36)
+                }
             }
+            .accessibilityLabel(Text(title))
             .buttonStyle(.borderless)
         }
     }
@@ -556,7 +603,7 @@ struct ConversationView: View {
                     1,
                     ConversationModel.maxImagesPerMessage - model.draftImages.count
                 ),
-                matching: .images
+                matching: .any(of: [.images, .videos])
             )
             .fullScreenCover(isPresented: $showsCamera) {
                 CameraPicker { photo in
@@ -601,25 +648,36 @@ struct ConversationView: View {
         }
     }
 
-    /// Takes what the picker returned, one image at a time, and clears the selection so the same
-    /// photo can be picked again later.
+    /// Takes the picker selection in order. Videos are imported from a file, not a Data transfer.
     private func addPicked(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
         pickedItems = []
-        Task {
+        pickerTask?.cancel()
+        pickerTask = Task {
+            var videoTooLarge = false
             for item in items {
-                // No bytes is the same failure as bytes that are not an image: empty data is
-                // refused by the same check, with the same words.
-                let data = (try? await item.loadTransferable(type: Data.self)) ?? Data()
-                model.addImage(data)
+                if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                    let video = try? await item.loadTransferable(type: LibraryVideo.self)
+                    guard !Task.isCancelled else { return }
+                    switch video {
+                    case .ready(let data)?: model.addFile(data, named: "video.mp4")
+                    case .tooLarge?: videoTooLarge = true
+                    case nil: model.addFile(Data(), named: "video.mp4")
+                    }
+                } else {
+                    let data = (try? await item.loadTransferable(type: Data.self)) ?? Data()
+                    guard !Task.isCancelled else { return }
+                    model.addImage(data)
+                }
             }
+            if videoTooLarge, !Task.isCancelled { model.reportVideoTooLarge() }
         }
     }
 
     private func composerField(draft: Binding<String>) -> some View {
         TextField("conversation.composer.prompt", text: draft, axis: .vertical)
-            .textFieldStyle(.roundedBorder)
-            .lineLimit(1...5)
+            .textFieldStyle(.plain)
+            .lineLimit(1...8)
             .focused($composerFocused)
             .accessibilityIdentifier(AccessibilityIdentifier.conversationComposer.identifier)
             .accessibilityLabel(AccessibilityIdentifier.conversationComposer.localizedLabel)
@@ -632,24 +690,27 @@ struct ConversationView: View {
             // each one — but sending from a dismissed keyboard must not re-open it, which is
             // what an unconditional set would do to someone who had just tapped outside.
             let wasFocused = composerFocused
-            let text = draft.wrappedValue
-            draft.wrappedValue = ""
+            let agentName = model.agent.agentName
+            let outgoing = appEnvironment.takeDraft(for: agentName)
             if wasFocused {
                 composerFocused = true
             }
             Task {
-                let sent = await model.send(text)
+                let sent = await model.send(outgoing.text, transcribed: outgoing.transcribed)
                 // An image that did not go up sent nothing. The words go back in the field,
                 // beside the images that are still there, unless something was typed meanwhile.
-                if sent == nil, model.attachmentFailure != nil, draft.wrappedValue.isEmpty {
-                    draft.wrappedValue = text
+                if sent == nil, model.attachmentFailure != nil {
+                    appEnvironment.restoreDraft(outgoing, for: agentName)
                 }
             }
         } label: {
-            Text("conversation.send")
+            Image(systemName: "arrow.up")
                 .font(.headline)
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(canSend(draft.wrappedValue) ? Color.accentColor : Color.secondary, in: Circle())
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.plain)
         .disabled(!canSend(draft.wrappedValue))
         .accessibilityIdentifier(AccessibilityIdentifier.conversationSend.identifier)
         .accessibilityLabel(AccessibilityIdentifier.conversationSend.localizedLabel)
