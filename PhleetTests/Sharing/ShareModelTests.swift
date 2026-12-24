@@ -11,7 +11,8 @@ final class ShareModelTests: XCTestCase {
     private func makeModel(
         control: FakeControlAPI = FakeControlAPI(),
         chat: FakeFleetAPI = FakeFleetAPI(),
-        text: String = ""
+        text: String = "",
+        preferences: UserDefaults? = nil
     ) -> ShareModel {
         var identifiers = ["submission-id", "idempotency-key"]
         let actions = QuickActions(
@@ -21,7 +22,7 @@ final class ShareModelTests: XCTestCase {
             newIdentifier: { identifiers.isEmpty ? "extra" : identifiers.removeFirst() }
         )
         // Empty bytes stand for something that is not an image; anything else passes through.
-        return ShareModel(actions: actions, text: text, prepareImage: { $0.isEmpty ? nil : $0 })
+        return ShareModel(actions: actions, text: text, preferences: preferences, prepareImage: { $0.isEmpty ? nil : $0 })
     }
 
     private func listing(_ agents: [ChatAgent]) -> FakeControlAPI {
@@ -43,6 +44,34 @@ final class ShareModelTests: XCTestCase {
         model.selectedAgentName = "reviewer"
         await model.loadAgents()
         XCTAssertEqual(model.selectedAgent, reviewer, "reading the list again keeps the choice")
+    }
+
+    func testOnlySuccessfulSendRemembersAnAgentAndMissingAgentFallsBack() async throws {
+        let suite = "PhleetShareTests.\(UUID())"
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let control = listing([builder, reviewer])
+        let chat = FakeFleetAPI()
+        chat.submitResults = [.failure(FleetAPIError.transport("offline"))]
+        let failed = makeModel(control: control, chat: chat, text: "hello", preferences: preferences)
+        await failed.loadAgents()
+        failed.selectedAgentName = reviewer.agentName
+        await failed.send()
+        XCTAssertEqual(failed.sending, .failed(.unreachable))
+
+        let successful = makeModel(control: control, text: "hello", preferences: preferences)
+        await successful.loadAgents()
+        XCTAssertEqual(successful.selectedAgent, builder)
+        successful.selectedAgentName = reviewer.agentName
+        await successful.send()
+
+        let reopened = makeModel(control: control, preferences: preferences)
+        await reopened.loadAgents()
+        XCTAssertEqual(reopened.selectedAgent, reviewer)
+
+        let withoutReviewer = makeModel(control: listing([builder]), preferences: preferences)
+        await withoutReviewer.loadAgents()
+        XCTAssertEqual(withoutReviewer.selectedAgent, builder)
     }
 
     func testWithNoAgentToSendToNothingCanBeSent() async {

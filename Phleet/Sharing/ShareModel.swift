@@ -28,13 +28,16 @@ final class ShareModel {
     /// The most a message may carry. The server refuses a fifth.
     nonisolated static let maxImages = 4
 
+    private static let lastAgentKey = "share.lastAgentName"
+
+    private let preferences: UserDefaults?
     private let actions: QuickActions
     private let prepareImage: (Data) -> Data?
 
     private(set) var agents: Agents = .loading
     private(set) var sending: Sending = .idle
 
-    /// The agent the message goes to. The first one listed until another is chosen.
+    /// The agent the message goes to. The last successful recipient if still available, otherwise the first one listed.
     var selectedAgentName: String?
 
     /// What will be sent: the shared text and address to begin with, then whatever is typed.
@@ -49,10 +52,12 @@ final class ShareModel {
     init(
         actions: QuickActions,
         text: String = "",
+        preferences: UserDefaults? = nil,
         prepareImage: @escaping (Data) -> Data? = { ImagePreparation.jpeg(from: $0) }
     ) {
         self.actions = actions
         self.text = text
+        self.preferences = preferences
         self.prepareImage = prepareImage
     }
 
@@ -80,7 +85,9 @@ final class ShareModel {
             let listed = try await actions.chatAgents()
             agents = .loaded(listed)
             if selectedAgent == nil {
-                selectedAgentName = listed.first?.agentName
+                let remembered = preferences?.string(forKey: Self.lastAgentKey)
+                selectedAgentName = listed.first { $0.agentName == remembered }?.agentName
+                    ?? listed.first?.agentName
             }
         } catch let failure as QuickActions.Failure {
             agents = .failed(failure)
@@ -116,6 +123,7 @@ final class ShareModel {
         sending = .sending
         do {
             try await actions.send(text, images: images, toAgentNamed: agent.agentName)
+            preferences?.set(agent.agentName, forKey: Self.lastAgentKey)
             sending = .sent(agentName: agent.displayName)
         } catch let failure as QuickActions.Failure {
             sending = .failed(failure)

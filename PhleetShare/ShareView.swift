@@ -1,4 +1,6 @@
+import ImageIO
 import SwiftUI
+import UIKit
 
 /// The share sheet: pick an agent, look over what will be sent, send it.
 ///
@@ -126,12 +128,19 @@ struct ShareView: View {
             .accessibilityLabel(AccessibilityIdentifier.shareMessage.localizedLabel)
 
             if !model.images.isEmpty {
-                Label {
-                    Text(verbatim: String(model.images.count) + " " + String(localized: "share.images"))
-                } icon: {
-                    Image(systemName: "photo.on.rectangle.angled")
+                HStack(spacing: 8) {
+                    ForEach(model.images.indices, id: \.self) { index in
+                        if let thumbnail = thumbnail(from: model.images[index]) {
+                            Image(uiImage: thumbnail)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 52, height: 52)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: String(model.images.count) + " " + String(localized: "share.images")))
                 .accessibilityIdentifier(AccessibilityIdentifier.shareImages.identifier)
             }
         } header: {
@@ -141,6 +150,17 @@ struct ShareView: View {
                 Text("share.images.skipped")
             }
         }
+    }
+
+    private func thumbnail(from data: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: 156,
+              ] as CFDictionary)
+        else { return nil }
+        return UIImage(cgImage: image)
     }
 
     // MARK: - What happened
