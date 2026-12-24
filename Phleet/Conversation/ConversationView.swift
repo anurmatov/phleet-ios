@@ -27,9 +27,10 @@ struct ConversationView: View {
     var openAgent: (() -> Void)?
 
     @State private var announcedCount = 0
-    @State private var followLocalSend = false
+    @State private var followsBottom = true
+    @State private var visibleRow: String?
     @State private var scrollRequest = 0
-    private enum TranscriptAnchor: Hashable { case bottom }
+    private static let bottomAnchor = "transcript-bottom"
     @State private var pickedItems: [PhotosPickerItem] = []
     @State private var showsPhotoLibrary = false
     @State private var showsCamera = false
@@ -112,7 +113,7 @@ struct ConversationView: View {
                 // Keep the local echo and the reply visible even while the keyboard and
                 // composer resize the viewport. Do not pull someone back from older messages.
                 .onChange(of: [scrollRequest, model.machine.entries.count, model.lastAppliedSeq]) { _, _ in
-                    if followLocalSend { proxy.scrollTo(TranscriptAnchor.bottom, anchor: .bottom) }
+                    if followsBottom { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
                 }
         }
     }
@@ -120,70 +121,106 @@ struct ConversationView: View {
     private var transcriptScroll: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
+                if model.hasOlderHistory {
+                    Button {
+                        Task { await model.loadOlderHistory() }
+                    } label: {
+                        if model.isLoadingOlderHistory {
+                            ProgressView()
+                        } else {
+                            Text("conversation.history.loadOlder")
+                        }
+                    }
+                    .font(.caption)
+                    .disabled(model.isLoadingOlderHistory)
+                    .onGeometryChange(for: Bool.self) { geometry in
+                        let y = geometry.frame(in: .scrollView).maxY
+                        return y >= -40 && y <= 120
+                    } action: { nearTop in
+                        if nearTop && !followsBottom {
+                            Task { await model.loadOlderHistory() }
+                        }
+                    }
+                }
                 let days = dayHeaders
                 ForEach(model.machine.entries) { entry in
-                    if let day = days[entry.id] {
-                        dayHeader(day)
-                    }
-                    switch entry {
-                    case .submission(let submissionId):
-                        if let record = model.machine.record(submissionId) {
-                            let running = record.state.ownsProgressIndicator
-                            TranscriptEntryView(
-                                record: record,
-                                activity: model.machine.activity,
-                                images: model.images,
-                                sendAgain: { Task { await model.sendAgain(after: submissionId) } },
-                                quoted: model.machine.quoted(for: record),
-                                agentName: model.agent.displayName,
-                                turnStartedAt: running ? model.machine.turnStartedAt : nil,
-                                trail: running ? model.machine.trail : [],
-                                onReply: { message in
-                                    model.startReply(to: message)
-                                    composerFocused = true
-                                },
-                                speech: speech.tts ? model.speechAudio : nil
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let day = days[entry.id] {
+                            dayHeader(day)
+                        }
+                        switch entry {
+                        case .submission(let submissionId):
+                            if let record = model.machine.record(submissionId) {
+                                let running = record.state.ownsProgressIndicator
+                                TranscriptEntryView(
+                                    record: record,
+                                    activity: model.machine.activity,
+                                    images: model.images,
+                                    sendAgain: { Task { await model.sendAgain(after: submissionId) } },
+                                    quoted: model.machine.quoted(for: record),
+                                    agentName: model.agent.displayName,
+                                    turnStartedAt: running ? model.machine.turnStartedAt : nil,
+                                    trail: running ? model.machine.trail : [],
+                                    onReply: { message in
+                                        model.startReply(to: message)
+                                        composerFocused = true
+                                    },
+                                    speech: speech.tts ? model.speechAudio : nil
+                                )
+                            }
+
+                        case .systemLine(let line):
+                            systemLineView(line)
+
+                        case .recoveredAnswer(let reply):
+                            // Labelled as recovered from an earlier turn: it arrives with no visible
+                            // question attached and reads as a duplicate otherwise.
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("conversation.recovered")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                // Its own elements, for the same reason as every other body: text
+                                // merged into an opaque parent cannot be long-pressed, so it cannot
+                                // be selected. An agent's words, so rendered as Markdown.
+                                MarkdownBlocksView(
+                                    text: reply.text,
+                                    identifier: .conversationReplyBody,
+                                    spokenPrefix: String(localized: "conversation.recovered"),
+                                    copyActionKey: "conversation.copy.reply"
+                                )
+                                SpeechPlaybackButton(reply: reply, speech: speech.tts ? model.speechAudio : nil)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier(
+                                AccessibilityIdentifier.conversationAgentReply.identifier
                             )
                         }
-
-                    case .systemLine(let line):
-                        systemLineView(line)
-
-                    case .recoveredAnswer(let reply):
-                        // Labelled as recovered from an earlier turn: it arrives with no visible
-                        // question attached and reads as a duplicate otherwise.
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("conversation.recovered")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            // Its own elements, for the same reason as every other body: text
-                            // merged into an opaque parent cannot be long-pressed, so it cannot
-                            // be selected. An agent's words, so rendered as Markdown.
-                            MarkdownBlocksView(
-                                text: reply.text,
-                                identifier: .conversationReplyBody,
-                                spokenPrefix: String(localized: "conversation.recovered"),
-                                copyActionKey: "conversation.copy.reply"
-                            )
-                            SpeechPlaybackButton(reply: reply, speech: speech.tts ? model.speechAudio : nil)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier(
-                            AccessibilityIdentifier.conversationAgentReply.identifier
-                        )
                     }
+                    .id(entry.id)
                 }
                 Color.clear.frame(height: 1)
                     .accessibilityHidden(true)
-                    .id(TranscriptAnchor.bottom)
+                    .id(Self.bottomAnchor)
+                    .onGeometryChange(for: Bool.self) { geometry in
+                        guard let viewport = geometry.bounds(of: .scrollView) else { return false }
+                        return geometry.frame(in: .scrollView).maxY <= viewport.height + 16
+                    } action: { nearBottom in
+                        // Appending content can move the marker out of view temporarily.
+                        // Only a person's scroll should turn off following.
+                        if nearBottom { followsBottom = true }
+                    }
             }
+            .scrollTargetLayout()
             .padding()
         }
+        .scrollPosition(id: $visibleRow)
         // Keep the platform's initial placement and keyboard behavior.
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
-        .simultaneousGesture(DragGesture().onChanged { _ in followLocalSend = false })
+        .simultaneousGesture(DragGesture().onChanged { drag in
+            if drag.translation.height > 16 { followsBottom = false }
+        })
         // Covers the area below short content, so an early thread with two messages in it
         // dismisses on a tap in the empty space the same way a full one does.
         .contentShape(Rectangle())
@@ -703,7 +740,6 @@ struct ConversationView: View {
             // what an unconditional set would do to someone who had just tapped outside.
             let wasFocused = composerFocused
             let agentName = model.agent.agentName
-            followLocalSend = true
             scrollRequest += 1
             let outgoing = appEnvironment.takeDraft(for: agentName)
             if wasFocused {

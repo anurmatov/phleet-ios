@@ -94,7 +94,6 @@ final class ScriptedBackend: FleetAPIClient, ConversationStream {
     private var continuation: AsyncStream<ConversationStreamEvent>.Continuation?
     private var seq = 40
     private var accepted = 0
-    private var seededCatchUp = false
 
     /// Answer catch-up with a back-and-forth long enough to overflow any viewport.
     ///
@@ -248,32 +247,31 @@ final class ScriptedBackend: FleetAPIClient, ConversationStream {
         afterSeq: Int,
         limit: Int
     ) async throws -> CatchUpResponse {
-        if restoredHistory {
-            // Answered by cursor, like the real route: a reopen catches up from where it was and
-            // gets nothing it already has; a read from beneath the floor is told about the gap.
-            let events = Self.restoredEvents.filter { ($0.seq ?? 0) > afterSeq }
-            let pruned = afterSeq < 11
-                ? CatchUpGap(fromSeq: afterSeq + 1, toSeq: 11, retainedFloorSeq: 12)
-                : nil
-            return CatchUpResponse(
-                gap: pruned,
-                events: events,
-                nextAfterSeq: events.last?.seq ?? afterSeq,
-                hasMore: false,
-                protocolVersion: ProtocolVersion.current
-            )
-        }
-        guard tallTranscript, !seededCatchUp else {
-            return CatchUpResponse(
-                events: [],
-                nextAfterSeq: afterSeq,
-                hasMore: false,
-                protocolVersion: ProtocolVersion.current
-            )
-        }
-        seededCatchUp = true
+        CatchUpResponse(
+            events: [], nextAfterSeq: afterSeq, hasMore: false,
+            protocolVersion: ProtocolVersion.current
+        )
+    }
 
-        let events = Self.seededReplies.map { seeded in
+    func history(
+        origin: URL,
+        accessToken: String,
+        conversationId: String,
+        beforeSeq: Int,
+        limit: Int
+    ) async throws -> CatchUpResponse {
+        let history = restoredHistory ? Self.restoredEvents : tallTranscript ? seededEvents : []
+        let eligible = history.filter { ($0.seq ?? beforeSeq) < beforeSeq }
+        // The tall UI fixture uses a smaller page to reach its first history boundary quickly.
+        let page = eligible.suffix(tallTranscript ? min(limit, 8) : limit)
+        return CatchUpResponse(
+            events: Array(page), nextAfterSeq: beforeSeq - 1, hasMore: eligible.count > page.count,
+            protocolVersion: ProtocolVersion.current
+        )
+    }
+
+    private var seededEvents: [ConversationEvent] {
+        Self.seededReplies.map { seeded in
             ConversationEvent(
                 eventId: "seeded-final-\(seeded.seq)",
                 seq: seeded.seq,
@@ -293,13 +291,6 @@ final class ScriptedBackend: FleetAPIClient, ConversationStream {
                 )
             )
         }
-
-        return CatchUpResponse(
-            events: events,
-            nextAfterSeq: Self.seededReplies.last?.seq ?? afterSeq,
-            hasMore: false,
-            protocolVersion: ProtocolVersion.current
-        )
     }
 
     func submit(
