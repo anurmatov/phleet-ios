@@ -939,6 +939,36 @@ final class CatchUpTests: XCTestCase {
         XCTAssertNotEqual(stream.attachFloors[0], stream.attachFloors[1])
     }
 
+    func testSupersededCloseWinsOverDelayedCatchUpFailure() async {
+        await assertCloseWinsOverDelayedCatchUpFailure(code: 4409, expected: .superseded)
+    }
+
+    func testForbiddenCloseWinsOverDelayedCatchUpFailure() async {
+        await assertCloseWinsOverDelayedCatchUpFailure(code: 4403, expected: .notPermitted)
+    }
+
+    private func assertCloseWinsOverDelayedCatchUpFailure(
+        code: Int, expected: ConversationModel.ConnectionState
+    ) async {
+        let api = FakeFleetAPI()
+        api.catchUpResults = [
+            .failure(FleetAPIError.transport("read interrupted")),
+            .success(page(nextAfterSeq: 0))
+        ]
+        // A second attach terminates even if the regression is present.
+        let stream = FakeConversationStream(scripts: [[.hello(FakeConversationStream.hello())]])
+        stream.finishesAfterScript = false
+        let model = makeModel(api: api, stream: stream)
+        api.onCatchUp = { _ in stream.push([.closed(code: code, reason: nil)], finishing: true) }
+        api.catchUpGate = { [weak model] in model?.lastCloseAction != nil }
+
+        await model.run()
+
+        XCTAssertEqual(api.catchUpCursors, [0])
+        XCTAssertEqual(stream.attaches.count, 1)
+        XCTAssertEqual(model.connectionState, expected)
+    }
+
     func testA4409DisarmsAndPerformsNoFurtherAttempts() async {
         let api = FakeFleetAPI()
         let stream = FakeConversationStream(scripts: [closingScript(code: 4409)])

@@ -882,6 +882,7 @@ final class ConversationModel {
 
         buffer = BoundedLiveBuffer(capacity: limits.outboundBufferEvents)
         isApplyingLive = false
+        lastCloseAction = nil
 
         let frames = stream.frames(
             origin: origin,
@@ -909,6 +910,9 @@ final class ConversationModel {
                     outcome = closed
                 case .catchUp(false):
                     group.cancelAll()
+                    if let action = lastCloseAction, action == .disarm || action == .terminal {
+                        return .closed(action)
+                    }
                     return connectionState == .revoked ? .stop : .retry
                 case .catchUp(true):
                     break
