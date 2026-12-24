@@ -235,14 +235,14 @@ struct ConversationView: View {
                     // transcript model can precede layout, when the tail is still too high.
                     proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
                 }
-                if !resized && !followsBottom && new.minY >= -60 && old.minY < -60 {
-                    Task { await model.loadOlderHistory() }
+                if #unavailable(iOS 18) {
+                    if !resized && !followsBottom && new.minY >= -60 && old.minY < -60 {
+                        Task { await model.loadOlderHistory() }
+                    }
                 }
             }
         }
         .coordinateSpace(name: Self.transcriptSpace)
-        // Keep the platform's initial placement and keyboard behavior.
-        .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
         // Covers the area below short content, so an early thread with two messages in it
         // dismisses on a tap in the empty space the same way a full one does.
@@ -251,11 +251,20 @@ struct ConversationView: View {
         .accessibilityIdentifier(AccessibilityIdentifier.conversationTranscript.identifier)
         .accessibilityLabel(AccessibilityIdentifier.conversationTranscript.localizedLabel)
         if #available(iOS 18, *) {
-            scroll.onScrollPhaseChange { _, phase in
-                readerIsScrolling = phase == .interacting || phase == .decelerating
-            }
-        } else {
             scroll
+                // A prepend is a size change, not a request to reapply the initial anchor.
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .onScrollPhaseChange { oldPhase, phase, context in
+                    readerIsScrolling = phase == .interacting || phase == .decelerating
+                    // Do not fight momentum by restoring an anchor while the drag is settling.
+                    if phase == .idle, oldPhase == .interacting || oldPhase == .decelerating,
+                       !followsBottom,
+                       context.geometry.visibleRect.minY <= 60 {
+                        Task { await model.loadOlderHistory() }
+                    }
+                }
+        } else {
+            scroll.defaultScrollAnchor(.bottom)
         }
     }
 
