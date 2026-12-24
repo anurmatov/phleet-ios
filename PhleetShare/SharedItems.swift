@@ -13,15 +13,22 @@ enum SharedItems {
     @MainActor
     static func load(from context: NSExtensionContext?, into model: ShareModel) async {
         let items = context?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
-        let providers = items.flatMap { $0.attachments ?? [] }
+        await load(providers: items.flatMap { $0.attachments ?? [] }, into: model)
+    }
 
+    @MainActor
+    static func load(providers: [NSItemProvider], into model: ShareModel) async {
         var texts: [String] = []
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                 if model.images.count == ShareModel.maxImages {
                     model.add(image: Data())
                 } else {
-                    model.add(image: await imageData(from: provider) ?? Data())
+                    var image = await imageData(from: provider)
+                    if image == nil, provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                        image = await fileImageData(from: provider)
+                    }
+                    model.add(image: image ?? Data())
                 }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 if let image = await fileImageData(from: provider, read: model.images.count < ShareModel.maxImages) {

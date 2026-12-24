@@ -39,6 +39,30 @@ final class SharedItemsTests: XCTestCase {
         XCTAssertEqual(fileBytes, png)
     }
 
+    func testEmptyImageRepresentationFallsBackToFileURLWithoutSkipping() async throws {
+        let png = try XCTUnwrap(sampleImage().pngData())
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try png.write(to: file)
+
+        let provider = NSItemProvider(item: file as NSURL, typeIdentifier: UTType.fileURL.identifier)
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.image.identifier, visibility: .all) { completion in
+            completion(Data(), nil)
+            return nil
+        }
+        let model = ShareModel(actions: QuickActions(
+            credentialStore: InMemoryCredentialStore(credential: .fixture),
+            controlAPI: FakeControlAPI(),
+            makeChatAPI: { _ in FakeFleetAPI() },
+            newIdentifier: { "share-test" }
+        ))
+
+        await SharedItems.load(providers: [provider], into: model)
+
+        XCTAssertEqual(model.images.count, 1)
+        XCTAssertEqual(model.skippedImageCount, 0)
+    }
+
     func testEmptyUnreadableAndNonImageItems() async {
         let empty = NSItemProvider(item: NSData(), typeIdentifier: UTType.image.identifier)
         let emptyBytes = await SharedItems.imageData(from: empty)
