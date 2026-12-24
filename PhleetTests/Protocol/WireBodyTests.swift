@@ -88,6 +88,19 @@ final class WireBodyTests: XCTestCase {
         XCTAssertEqual(keys["type"] as? String, "create")
     }
 
+    func testOnlyPositiveDictationHintsAreEncoded() throws {
+        let hints: [Bool?] = [nil, false, true]
+        for hint in hints {
+            let keys = try encodedKeys(SubmissionBody(type: .create, submissionId: "s1",
+                                                       idempotencyKey: "k1", text: "hi", transcribed: hint))
+            if hint == true {
+                XCTAssertEqual(keys["transcribed"] as? Bool, true)
+            } else {
+                XCTAssertNil(keys["transcribed"])
+            }
+        }
+    }
+
     // MARK: - Responses
 
     func testA201DecodesWithAnAcceptedSeqAndA202Without() throws {

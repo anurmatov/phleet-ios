@@ -118,6 +118,7 @@ final class ConversationModel {
         var attachments: [SubmissionAttachmentRef] = []
         /// The `eventId` of the message it answers. A retry answers the same one.
         var replyToEventId: String?
+        var transcribed = false
     }
 
     enum CycleOutcome: Equatable, Sendable {
@@ -202,6 +203,7 @@ final class ConversationModel {
 
     /// The images of the message being sent are on their way up.
     private(set) var isUploading = false
+    private(set) var isPreparingAttachments = false
 
     /// Learned from a refusal: this server takes no images. The picker is withdrawn and the
     /// composer says why, rather than offering something that cannot work.
@@ -211,7 +213,18 @@ final class ConversationModel {
     let images: AttachmentImages
 
     var canAddImage: Bool {
-        !attachmentsUnsupported && !isUploading && draftImages.count < Self.maxImagesPerMessage
+        !attachmentsUnsupported && !isUploading && !isPreparingAttachments && draftImages.count < Self.maxImagesPerMessage
+    }
+
+    /// Claim the whole picker batch before starting any asynchronous imports.
+    func beginAttachmentPreparation() -> Bool {
+        guard canAddImage else { return false }
+        isPreparingAttachments = true
+        return true
+    }
+
+    func finishAttachmentPreparation() {
+        isPreparingAttachments = false
     }
 
     // MARK: - Replying
@@ -388,6 +401,10 @@ final class ConversationModel {
         return true
     }
 
+    func reportVideoTooLarge() {
+        attachmentFailure = .fileTooLarge
+    }
+
     /// A file's name as a label: its last path component, at most 120 characters, and `file`
     /// when nothing is left.
     nonisolated static func label(forFileNamed name: String) -> String {
@@ -409,7 +426,8 @@ final class ConversationModel {
     /// upload that fails sends nothing: the words and the images stay in the composer, and
     /// `nil` comes back with `attachmentFailure` saying why.
     @discardableResult
-    func send(_ text: String) async -> PendingSubmission? {
+    func send(_ text: String, transcribed: Bool = false) async -> PendingSubmission? {
+        guard !isPreparingAttachments, !isUploading else { return nil }
         sendFailure = nil
         attachmentFailure = nil
 
@@ -481,7 +499,8 @@ final class ConversationModel {
             idempotencyKey: newIdentifier(),
             text: text,
             attachments: references,
-            replyToEventId: replyingTo?.eventId
+            replyToEventId: replyingTo?.eventId,
+            transcribed: transcribed
         )
         pending[submission.submissionId] = submission
         machine.registerLocalSubmission(
@@ -608,7 +627,7 @@ final class ConversationModel {
     /// device's behind it, offers nothing to send: reading history never submits.
     @discardableResult
     func sendAgain(after submissionId: String) async -> PendingSubmission? {
-        guard let previous = pending[machine.localSubmissionId(for: submissionId)] else {
+        guard !isPreparingAttachments, !isUploading, let previous = pending[machine.localSubmissionId(for: submissionId)] else {
             return nil
         }
         // An attachment is bound to the submission it went with, so a second submission needs
@@ -620,7 +639,7 @@ final class ConversationModel {
                 }
             }
         }
-        return await send(previous.text)
+        return await send(previous.text, transcribed: previous.transcribed)
     }
 
     private func post(_ submission: PendingSubmission) async {
@@ -635,7 +654,8 @@ final class ConversationModel {
             idempotencyKey: submission.idempotencyKey,
             text: submission.text,
             attachments: submission.attachments.isEmpty ? nil : submission.attachments,
-            replyToEventId: submission.replyToEventId
+            replyToEventId: submission.replyToEventId,
+            transcribed: submission.transcribed
         )
 
         do {
