@@ -29,8 +29,10 @@ struct ConversationView: View {
     @State private var announcedCount = 0
     @State private var followsBottom = true
     @State private var visibleRow: String?
+    @State private var transcriptFrame: CGRect?
     @State private var scrollRequest = 0
     private static let bottomAnchor = "transcript-bottom"
+    private static let transcriptSpace = "transcript-viewport"
     @State private var pickedItems: [PhotosPickerItem] = []
     @State private var showsPhotoLibrary = false
     @State private var showsCamera = false
@@ -108,17 +110,20 @@ struct ConversationView: View {
     }
 
     private var transcript: some View {
-        ScrollViewReader { proxy in
-            transcriptScroll
-                // Keep the local echo and the reply visible even while the keyboard and
-                // composer resize the viewport. Do not pull someone back from older messages.
-                .onChange(of: [scrollRequest, model.machine.entries.count, model.lastAppliedSeq]) { _, _ in
-                    if followsBottom { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
-                }
+        GeometryReader { viewport in
+            ScrollViewReader { proxy in
+                transcriptScroll(viewportHeight: viewport.size.height)
+                    .onChange(of: [scrollRequest, model.machine.entries.count, model.lastAppliedSeq]) { _, _ in
+                        if followsBottom { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
+                    }
+                    .onChange(of: viewport.size.height) { _, _ in
+                        if followsBottom { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
+                    }
+            }
         }
     }
 
-    private var transcriptScroll: some View {
+    private func transcriptScroll(viewportHeight: CGFloat) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if model.hasOlderHistory {
@@ -133,14 +138,6 @@ struct ConversationView: View {
                     }
                     .font(.caption)
                     .disabled(model.isLoadingOlderHistory)
-                    .onGeometryChange(for: Bool.self) { geometry in
-                        let y = geometry.frame(in: .scrollView).maxY
-                        return y >= -40 && y <= 120
-                    } action: { nearTop in
-                        if nearTop && !followsBottom {
-                            Task { await model.loadOlderHistory() }
-                        }
-                    }
                 }
                 let days = dayHeaders
                 ForEach(model.machine.entries) { entry in
@@ -202,25 +199,31 @@ struct ConversationView: View {
                 Color.clear.frame(height: 1)
                     .accessibilityHidden(true)
                     .id(Self.bottomAnchor)
-                    .onGeometryChange(for: Bool.self) { geometry in
-                        guard let viewport = geometry.bounds(of: .scrollView) else { return false }
-                        return geometry.frame(in: .scrollView).maxY <= viewport.height + 16
-                    } action: { nearBottom in
-                        // Appending content can move the marker out of view temporarily.
-                        // Only a person's scroll should turn off following.
-                        if nearBottom { followsBottom = true }
-                    }
             }
             .scrollTargetLayout()
             .padding()
+            // Observe the whole content, not a lazy marker that may be off-screen. Resizing
+            // the composer or appending a reply is not a gesture away from the live tail.
+            .onGeometryChange(for: CGRect.self) { geometry in
+                geometry.frame(in: .named(Self.transcriptSpace))
+            } action: { new in
+                let old = transcriptFrame ?? new
+                transcriptFrame = new
+                if new.maxY <= viewportHeight + 16 {
+                    followsBottom = true
+                } else if abs(new.height - old.height) < 1, new.minY > old.minY + 1 {
+                    followsBottom = false
+                }
+                if !followsBottom && new.minY >= -100 && old.minY < -100 {
+                    Task { await model.loadOlderHistory() }
+                }
+            }
         }
+        .coordinateSpace(name: Self.transcriptSpace)
         .scrollPosition(id: $visibleRow)
         // Keep the platform's initial placement and keyboard behavior.
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
-        .simultaneousGesture(DragGesture().onChanged { drag in
-            if drag.translation.height > 16 { followsBottom = false }
-        })
         // Covers the area below short content, so an early thread with two messages in it
         // dismisses on a tap in the empty space the same way a full one does.
         .contentShape(Rectangle())
