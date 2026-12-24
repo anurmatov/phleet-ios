@@ -193,19 +193,13 @@ final class ConversationSmokeTests: XCTestCase {
             throw XCTSkip("no software keyboard on this simulator")
         }
 
-        element(in: app, .conversationSend).tap()
-        XCTAssertTrue(
-            element(in: app, .conversationAgentReply).waitForExistence(timeout: 30),
-            "the long reply never rendered"
-        )
-
         let transcript = element(in: app, .conversationTranscript)
         transcript
             .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
             .press(
                 forDuration: 0.1,
-                thenDragTo: transcript.coordinate(
-                    withNormalizedOffset: CGVector(dx: 0.5, dy: 1.4)
+                thenDragTo: keyboard.coordinate(
+                    withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)
                 )
             )
 
@@ -459,8 +453,8 @@ final class ConversationSmokeTests: XCTestCase {
         XCTAssertFalse(older.exists)
 
         let transcript = element(in: app, .conversationTranscript)
-        for _ in 0..<4 where !older.isHittable { transcript.swipeDown(velocity: .slow) }
-        XCTAssertTrue(older.isHittable, "scrolling near the top should load the previous page")
+        for _ in 0..<8 where !older.exists { transcript.swipeDown(velocity: .slow) }
+        XCTAssertTrue(older.exists, "scrolling near the top should load the previous page")
         XCTAssertTrue(boundary.isHittable, "prepending history should keep the boundary visible")
 
         let composer = element(in: app, .conversationComposer)

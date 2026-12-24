@@ -28,8 +28,8 @@ struct ConversationView: View {
 
     @State private var announcedCount = 0
     @State private var followsBottom = true
-    @State private var visibleRow: String?
     @State private var transcriptFrame: CGRect?
+    @State private var measuredViewportHeight: CGFloat?
     @State private var scrollRequest = 0
     private static let bottomAnchor = "transcript-bottom"
     private static let transcriptSpace = "transcript-viewport"
@@ -117,7 +117,14 @@ struct ConversationView: View {
                         if followsBottom { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
                     }
                     .onChange(of: viewport.size.height) { _, _ in
-                        if followsBottom { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
+                        if followsBottom && composerFocused {
+                            proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                        }
+                    }
+                    .onChange(of: model.machine.entries.first?.id) { old, _ in
+                        guard !followsBottom, let old,
+                              model.machine.entries.contains(where: { $0.id == old }) else { return }
+                        proxy.scrollTo(old, anchor: .top)
                     }
             }
         }
@@ -125,7 +132,7 @@ struct ConversationView: View {
 
     private func transcriptScroll(viewportHeight: CGFloat) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 16) {
                 if model.hasOlderHistory {
                     Button {
                         Task { await model.loadOlderHistory() }
@@ -200,7 +207,6 @@ struct ConversationView: View {
                     .accessibilityHidden(true)
                     .id(Self.bottomAnchor)
             }
-            .scrollTargetLayout()
             .padding()
             // Observe the whole content, not a lazy marker that may be off-screen. Resizing
             // the composer or appending a reply is not a gesture away from the live tail.
@@ -208,19 +214,20 @@ struct ConversationView: View {
                 geometry.frame(in: .named(Self.transcriptSpace))
             } action: { new in
                 let old = transcriptFrame ?? new
+                let resized = measuredViewportHeight != viewportHeight
                 transcriptFrame = new
+                measuredViewportHeight = viewportHeight
                 if new.maxY <= viewportHeight + 16 {
                     followsBottom = true
-                } else if abs(new.height - old.height) < 1, new.minY > old.minY + 1 {
+                } else if !resized, abs(new.height - old.height) < 1, new.minY > old.minY + 1 {
                     followsBottom = false
                 }
-                if !followsBottom && new.minY >= -100 && old.minY < -100 {
+                if !resized && !followsBottom && new.minY >= -60 && old.minY < -60 {
                     Task { await model.loadOlderHistory() }
                 }
             }
         }
         .coordinateSpace(name: Self.transcriptSpace)
-        .scrollPosition(id: $visibleRow)
         // Keep the platform's initial placement and keyboard behavior.
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
