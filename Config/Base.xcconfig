@@ -11,7 +11,7 @@ TARGETED_DEVICE_FAMILY = 1
 
 // Marketing version is pinned here; the build number defaults to 1 for local builds
 // and is overridden on the xcodebuild invocation with the CI run number.
-MARKETING_VERSION = 0.1.0
+MARKETING_VERSION = 0.2.0
 CURRENT_PROJECT_VERSION = 1
 
 // Warnings are errors for the app target. Both test targets override this back to NO
