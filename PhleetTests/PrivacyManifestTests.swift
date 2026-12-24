@@ -4,10 +4,10 @@ final class PrivacyManifestTests: XCTestCase {
     func testAppAndExtensionsBundleValidPrivacyManifests() throws {
         let app = Bundle.main
         let plugIns = try XCTUnwrap(app.builtInPlugInsURL)
-        for (bundleURL, usesDefaults) in [
-            (app.bundleURL, true),
-            (plugIns.appendingPathComponent("PhleetWidgets.appex"), false),
-            (plugIns.appendingPathComponent("PhleetShare.appex"), false),
+        for (bundleURL, defaultsReasons) in [
+            (app.bundleURL, ["CA92.1"]),
+            (plugIns.appendingPathComponent("PhleetWidgets.appex"), []),
+            (plugIns.appendingPathComponent("PhleetShare.appex"), ["1C8F.1"]),
         ] {
             let data = try Data(contentsOf: bundleURL.appendingPathComponent("PrivacyInfo.xcprivacy"))
             var format = PropertyListSerialization.PropertyListFormat.xml
@@ -18,11 +18,11 @@ final class PrivacyManifestTests: XCTestCase {
             XCTAssertEqual(manifest["NSPrivacyTracking"] as? Bool, false)
             XCTAssertEqual(manifest["NSPrivacyCollectedDataTypes"] as? [[String: String]], [])
             let accessed = try XCTUnwrap(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
-            XCTAssertEqual(accessed.count, usesDefaults ? 1 : 0)
-            if usesDefaults {
+            XCTAssertEqual(accessed.count, defaultsReasons.isEmpty ? 0 : 1)
+            if !defaultsReasons.isEmpty {
                 XCTAssertEqual(accessed.first?["NSPrivacyAccessedAPIType"] as? String,
                                "NSPrivacyAccessedAPICategoryUserDefaults")
-                XCTAssertEqual(accessed.first?["NSPrivacyAccessedAPITypeReasons"] as? [String], ["CA92.1"])
+                XCTAssertEqual(accessed.first?["NSPrivacyAccessedAPITypeReasons"] as? [String], defaultsReasons)
             }
         }
     }

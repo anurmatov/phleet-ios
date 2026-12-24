@@ -13,7 +13,10 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        let model = ShareModel(actions: QuickActions.live())
+        let group = AppGroup.identifier
+        let preferences = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) == nil
+            ? nil : UserDefaults(suiteName: group)
+        let model = ShareModel(actions: QuickActions.live(), preferences: preferences)
         self.model = model
 
         let screen = ShareView(

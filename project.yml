@@ -39,6 +39,8 @@ targets:
           - "Info.plist"
           - "Phleet.entitlements"
           - "PrivacyInfo.xcprivacy"
+      # Compile the provider loader into the app so app-hosted tests exercise the same code.
+      - path: PhleetShare/SharedItems.swift
       - path: Phleet/PrivacyInfo.xcprivacy
         buildPhase: resources
     # Both extensions are embedded in the app. XcodeGen adds the embed phase for an
@@ -120,7 +122,8 @@ targets:
         excludes:
           - "Info.plist"
           - "PhleetShare.entitlements"
-      - path: Config/PrivacyInfo.xcprivacy
+          - "PrivacyInfo.xcprivacy"
+      - path: PhleetShare/PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: Phleet/Sharing/ShareModel.swift
       - path: Phleet/Support/AccessibilityIdentifier.swift

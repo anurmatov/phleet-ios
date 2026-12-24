@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import UIKit
 import UniformTypeIdentifiers
 
 /// Reads what another app handed over: text, a web address, images.
@@ -16,9 +18,15 @@ enum SharedItems {
         var texts: [String] = []
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                // No bytes is the same failure as bytes that are not an image, and is counted
-                // the same way.
-                model.add(image: await data(from: provider, type: .image) ?? Data())
+                if model.images.count == ShareModel.maxImages {
+                    model.add(image: Data())
+                } else {
+                    model.add(image: await imageData(from: provider) ?? Data())
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                if let image = await fileImageData(from: provider, read: model.images.count < ShareModel.maxImages) {
+                    model.add(image: image)
+                }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                 if let url = await url(from: provider), isWebAddress(url) {
                     texts.append(url.absoluteString)
@@ -39,25 +47,91 @@ enum SharedItems {
         return scheme == "http" || scheme == "https"
     }
 
-    private static func data(from provider: NSItemProvider, type: UTType) async -> Data? {
+    @MainActor
+    static func imageData(from provider: NSItemProvider) async -> Data? {
+        let image = UTType.image.identifier
+        let concrete = provider.registeredTypeIdentifiers.first {
+            $0 != image && UTType($0)?.conforms(to: .image) == true
+        }
+        let identifiers = [image] + (concrete.map { [$0] } ?? [])
+
+        for identifier in identifiers {
+            let item: Data? = await withCheckedContinuation { continuation in
+                provider.loadItem(forTypeIdentifier: identifier, options: nil) { @Sendable item, _ in
+                    continuation.resume(returning: imageBytes(from: item))
+                }
+            }
+            if let item, isImage(item) { return item }
+
+            let file: Data? = await withCheckedContinuation { continuation in
+                _ = provider.loadFileRepresentation(forTypeIdentifier: identifier) { @Sendable url, _ in
+                    // The provider can remove its temporary copy as soon as this callback returns.
+                    continuation.resume(returning: url.flatMap { readFile($0) })
+                }
+            }
+            if let file, isImage(file) { return file }
+
+            let data: Data? = await withCheckedContinuation { continuation in
+                _ = provider.loadDataRepresentation(forTypeIdentifier: identifier) { @Sendable data, _ in
+                    continuation.resume(returning: data)
+                }
+            }
+            if let data, isImage(data) { return data }
+        }
+        return nil
+    }
+
+    @MainActor
+    static func fileImageData(from provider: NSItemProvider, read: Bool = true) async -> Data? {
         await withCheckedContinuation { continuation in
-            _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
-                continuation.resume(returning: data)
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { @Sendable item, _ in
+                let url = (item as? URL) ?? (item as? Data).flatMap {
+                    URL(dataRepresentation: $0, relativeTo: nil)
+                }
+                continuation.resume(returning: url.flatMap { readFile($0, imageOnly: true, read: read) })
             }
         }
     }
 
+    private static func isImage(_ data: Data) -> Bool {
+        guard !data.isEmpty, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+        return CGImageSourceGetCount(source) > 0
+    }
+
+    private static func imageBytes(from item: NSSecureCoding?) -> Data? {
+        if let image = item as? UIImage { return image.pngData() }
+        if let url = item as? URL { return readFile(url) }
+        return item as? Data
+    }
+
+    private static func readFile(_ url: URL, imageOnly: Bool = false, read: Bool = true) -> Data? {
+        guard url.isFileURL else { return nil }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+
+        let properties = try? url.resourceValues(forKeys: [.contentTypeKey, .isRegularFileKey])
+        if imageOnly {
+            let type = properties?.contentType ?? UTType(filenameExtension: url.pathExtension)
+            guard type?.conforms(to: .image) == true else { return nil }
+        }
+        // A recognized image that is unreadable or over the count limit is still counted.
+        guard read, properties?.isRegularFile == true else { return Data() }
+        return (try? Data(contentsOf: url)) ?? Data()
+    }
+
+    @MainActor
     private static func url(from provider: NSItemProvider) async -> URL? {
         await withCheckedContinuation { continuation in
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+            _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in
                 continuation.resume(returning: url)
             }
         }
     }
 
+    @MainActor
     private static func text(from provider: NSItemProvider) async -> String? {
         await withCheckedContinuation { continuation in
-            _ = provider.loadObject(ofClass: String.self) { text, _ in
+            _ = provider.loadObject(ofClass: String.self) { @Sendable text, _ in
                 continuation.resume(returning: text)
             }
         }
