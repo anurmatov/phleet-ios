@@ -893,7 +893,7 @@ final class ConversationModel {
         )
 
         let (ready, hello) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        let outcome = await withTaskGroup(of: AttachResult.self) { group in
+        let outcome: CycleOutcome = await withTaskGroup(of: AttachResult.self) { group in
             group.addTask {
                 .stream(await self.consumeFrames(frames, hello: hello))
             }
