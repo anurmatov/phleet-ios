@@ -28,6 +28,7 @@ struct ConversationView: View {
 
     @State private var announcedCount = 0
     @State private var followsBottom = true
+    @State private var readerIsScrolling = false
     @State private var transcriptFrame: CGRect?
     @State private var measuredViewportHeight: CGFloat?
     @State private var scrollRequest = 0
@@ -112,7 +113,7 @@ struct ConversationView: View {
     private var transcript: some View {
         GeometryReader { viewport in
             ScrollViewReader { proxy in
-                transcriptScroll(viewportHeight: viewport.size.height)
+                transcriptScroll(viewportHeight: viewport.size.height, proxy: proxy)
                     .onChange(of: [scrollRequest, model.machine.entries.count, model.lastAppliedSeq]) { _, _ in
                         if followsBottom { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
                     }
@@ -130,8 +131,9 @@ struct ConversationView: View {
         }
     }
 
-    private func transcriptScroll(viewportHeight: CGFloat) -> some View {
-        ScrollView {
+    @ViewBuilder
+    private func transcriptScroll(viewportHeight: CGFloat, proxy: ScrollViewProxy) -> some View {
+        let scroll = ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if model.hasOlderHistory {
                     Button {
@@ -217,10 +219,21 @@ struct ConversationView: View {
                 let resized = measuredViewportHeight != viewportHeight
                 transcriptFrame = new
                 measuredViewportHeight = viewportHeight
+                let movedIntoHistory: Bool
+                if #available(iOS 18, *) {
+                    movedIntoHistory = readerIsScrolling
+                } else {
+                    movedIntoHistory = !resized
+                }
                 if new.maxY <= viewportHeight + 16 {
                     followsBottom = true
-                } else if !resized, abs(new.height - old.height) < 1, new.minY > old.minY + 1 {
+                } else if movedIntoHistory, abs(new.height - old.height) < 1,
+                          new.minY > old.minY + 1 {
                     followsBottom = false
+                } else if followsBottom, abs(new.height - old.height) >= 1 || resized {
+                    // The reply (or resized viewport) is now laid out. A change to the
+                    // transcript model can precede layout, when the tail is still too high.
+                    proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
                 }
                 if !resized && !followsBottom && new.minY >= -60 && old.minY < -60 {
                     Task { await model.loadOlderHistory() }
@@ -237,6 +250,13 @@ struct ConversationView: View {
         .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
         .accessibilityIdentifier(AccessibilityIdentifier.conversationTranscript.identifier)
         .accessibilityLabel(AccessibilityIdentifier.conversationTranscript.localizedLabel)
+        if #available(iOS 18, *) {
+            scroll.onScrollPhaseChange { _, phase in
+                readerIsScrolling = phase == .interacting || phase == .decelerating
+            }
+        } else {
+            scroll
+        }
     }
 
     /// Where a new day begins in the thread: the first message of each day, by the row it is on.
