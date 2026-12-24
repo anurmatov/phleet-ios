@@ -147,6 +147,73 @@ final class CatchUpTests: XCTestCase {
         XCTAssertEqual(model.machine.orderedRecords.map(\.id), ["snapshot", "later"])
     }
 
+    func testFailedForwardReadReconnectsWithoutSkippingBufferedEvents() async {
+        let api = FakeFleetAPI()
+        api.openResults = [.success(open(nextSeq: 904)), .success(open(nextSeq: 905))]
+        // The first open sees an earlier snapshot; its forward read fails on the later attach.
+        api.openResults.insert(.success(open(nextSeq: 900)), at: 0)
+        let intervening = (900...904).map { TestEvent.text("s-\($0)", seq: $0, text: "Event \($0)") }
+        api.historyResults = [
+            .failure(FleetAPIError.transport("snapshot read interrupted")),
+            .success(page(nextAfterSeq: 899))
+        ]
+        api.catchUpResults = [
+            .failure(FleetAPIError.transport("forward read interrupted")),
+            .success(page(events: intervening, nextAfterSeq: 904))
+        ]
+        let stream = FakeConversationStream(scripts: [
+            [.hello(FakeConversationStream.hello(nextSeq: 904))],
+            closingScript([intervening[4]], nextSeq: 905)
+        ])
+        stream.finishesAfterScript = false
+        let model = makeModel(api: api, stream: stream)
+        api.onCatchUp = { _ in
+            stream.push([.event(intervening[4])])
+        }
+
+        let snapshotRetry = await model.runOnce()
+        XCTAssertEqual(snapshotRetry, .retry)
+        let forwardRetry = await model.runOnce()
+        XCTAssertEqual(forwardRetry, .retry, "a failed read must leave even an open socket")
+        XCTAssertEqual(model.lastAppliedSeq, 899)
+        XCTAssertTrue(model.machine.orderedRecords.isEmpty)
+        stream.finishesAfterScript = true
+        _ = await model.runOnce()
+
+        XCTAssertEqual(stream.attachFloors, [903, 904])
+        XCTAssertEqual(api.catchUpCursors, [899, 899])
+        XCTAssertEqual(model.lastAppliedSeq, 904)
+        XCTAssertEqual(model.machine.orderedRecords.map(\.id), (900...904).map { "s-\($0)" })
+    }
+
+    func testTailPageRestoresRunningTurnAndPrependFillsItsOriginalRow() async {
+        let api = FakeFleetAPI()
+        api.openResults = [.success(open(nextSeq: 901))]
+        let interim = ConversationEvent(
+            eventId: "interim-900", seq: 900, kind: .turnMessage,
+            identity: TestEvent.identity(submissionId: "running"),
+            payload: .turnMessage(TurnMessagePayload(text: "Working on it.", truncated: nil))
+        )
+        api.historyResults = [
+            .success(page(events: [TestEvent.progress("running", seq: 899), interim],
+                          nextAfterSeq: 900, hasMore: true)),
+            .success(page(events: [TestEvent.text("running", seq: 897, text: "Please check."),
+                                   TestEvent.started("running", seq: 898)], nextAfterSeq: 898))
+        ]
+        let stream = FakeConversationStream(scripts: [closingScript(nextSeq: 901)])
+        let model = makeModel(api: api, stream: stream)
+        _ = await model.runOnce()
+
+        XCTAssertTrue(model.canStop)
+        XCTAssertEqual(model.machine.record("running")?.interim.map(\.text), ["Working on it."])
+        await model.loadOlderHistory()
+
+        XCTAssertTrue(model.canStop)
+        XCTAssertEqual(model.machine.entries, [.submission("running")])
+        XCTAssertEqual(model.machine.record("running")?.text, "Please check.")
+        XCTAssertEqual(model.machine.record("running")?.interim.map(\.text), ["Working on it."])
+    }
+
     func testAFreshConversationAttachesAtZeroWithoutUnderflow() async {
         for nextSeq in [0, 1] {
             let api = FakeFleetAPI()

@@ -463,6 +463,7 @@ struct TurnStateMachine: Equatable, Sendable {
         case .turnStarted:
             applyTurnStarted(event: event)
         case .turnProgress(let payload):
+            restoreRunningRecord(named: event.identity.submissionId)
             activity = TurnActivity(
                 submissionId: event.identity.submissionId ?? hostSubmissionId,
                 activity: payload.activity,
@@ -638,13 +639,22 @@ struct TurnStateMachine: Equatable, Sendable {
         trail = []
     }
 
+    /// A named progress or interim event is first-hand evidence of a running turn.
+    /// History may start after its submission and start events.
+    private mutating func restoreRunningRecord(named id: String?) {
+        guard let id, !id.isEmpty, records[id] == nil else { return }
+        ensureRecord(id)
+        records[id]?.state = .working
+        hostSubmissionId = id
+    }
+
     /// Puts what the agent wrote mid-turn on the row of the message it is answering.
     ///
     /// Not a terminal and not the answer: the row's state is untouched, and the turn is still
     /// running until its own terminal says otherwise. Text that is empty once trimmed is nothing
-    /// to show. A turn this device never saw start has no row to put it on, and it is counted
-    /// and ignored rather than given an invented one.
+    /// to show. A named turn can be restored even if its start was outside the loaded page.
     private mutating func applyTurnMessage(_ payload: TurnMessagePayload, event: ConversationEvent) {
+        restoreRunningRecord(named: event.identity.submissionId)
         guard let id = event.identity.submissionId ?? hostSubmissionId, records[id] != nil,
               !payload.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             ignoredEventKinds.append(event.kind.rawValue)

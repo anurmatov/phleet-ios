@@ -90,16 +90,14 @@ final class ThreadAdditionsTests: XCTestCase {
         XCTAssertEqual(record?.interim.map(\.text), ["Reading the file first."])
     }
 
-    func testAnEmptyMidTurnMessageOrOneForATurnNeverSeenIsCountedAndShowsNothing() {
+    func testAnEmptyMidTurnMessageOrOneWithoutAnIdentityIsCountedAndShowsNothing() {
         let state = machine([
             TestEvent.text("durable-1", seq: 1, text: "fix it"),
-            TestEvent.started("durable-1", seq: 2),
             said("durable-1", seq: 3, text: "  \n "),
-            said("never-seen", seq: 4, text: "from a turn this phone knows nothing of")
+            said(nil, seq: 4, text: "from a turn this phone knows nothing of")
         ])
 
         XCTAssertEqual(state.record("durable-1")?.interim, [])
-        XCTAssertNil(state.record("never-seen"))
         XCTAssertEqual(state.ignoredEventKinds, ["turn.message", "turn.message"])
     }
 
