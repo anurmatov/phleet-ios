@@ -407,13 +407,13 @@ struct ConversationView: View {
     /// The images picked for this message, each with a way to take it back out.
     @ViewBuilder
     private var draftImagesRow: some View {
-        if !model.draftImages.isEmpty {
+        if !model.draftImages.isEmpty || model.isPreparingAttachments {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(model.draftImages) { image in
                         draftImage(image)
                     }
-                    if model.isUploading {
+                    if model.isPreparingAttachments || model.isUploading {
                         ProgressView()
                     }
                 }
@@ -652,10 +652,12 @@ struct ConversationView: View {
     private func addPicked(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
         pickedItems = []
-        pickerTask?.cancel()
+        guard model.beginAttachmentPreparation() else { return }
         pickerTask = Task {
+            defer { model.finishAttachmentPreparation() }
             var videoTooLarge = false
             for item in items {
+                guard !Task.isCancelled else { return }
                 if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
                     let video = try? await item.loadTransferable(type: LibraryVideo.self)
                     guard !Task.isCancelled else { return }
@@ -685,6 +687,7 @@ struct ConversationView: View {
 
     private func sendButton(draft: Binding<String>) -> some View {
         Button {
+            guard canSend(draft.wrappedValue) else { return }
             // Captured before anything else touches the field, and restored only if it was
             // already focused. A burst of messages should not cost a tap on the field between
             // each one — but sending from a dismissed keyboard must not re-open it, which is
@@ -697,9 +700,8 @@ struct ConversationView: View {
             }
             Task {
                 let sent = await model.send(outgoing.text, transcribed: outgoing.transcribed)
-                // An image that did not go up sent nothing. The words go back in the field,
-                // beside the images that are still there, unless something was typed meanwhile.
-                if sent == nil, model.attachmentFailure != nil {
+                // If nothing was sent, keep the draft unless another was typed meanwhile.
+                if sent == nil {
                     appEnvironment.restoreDraft(outgoing, for: agentName)
                 }
             }
@@ -717,11 +719,11 @@ struct ConversationView: View {
         .accessibilityHint(Text("conversation.send.hint"))
     }
 
-    /// Words, or at least one image, within the size limit, and no upload already under way.
+    /// Words, or at least one image, within the size limit, and no preparation or upload already under way.
     private func canSend(_ text: String) -> Bool {
         let hasWords = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         guard hasWords || !model.draftImages.isEmpty else { return false }
-        return model.isWithinInboundLimit(text) && !model.isUploading
+        return model.isWithinInboundLimit(text) && !model.isPreparingAttachments && !model.isUploading
     }
 
     private func stopFailureKey(_ failure: ConversationModel.StopFailure) -> LocalizedStringKey {

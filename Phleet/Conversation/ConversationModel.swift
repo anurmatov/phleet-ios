@@ -203,6 +203,7 @@ final class ConversationModel {
 
     /// The images of the message being sent are on their way up.
     private(set) var isUploading = false
+    private(set) var isPreparingAttachments = false
 
     /// Learned from a refusal: this server takes no images. The picker is withdrawn and the
     /// composer says why, rather than offering something that cannot work.
@@ -212,7 +213,18 @@ final class ConversationModel {
     let images: AttachmentImages
 
     var canAddImage: Bool {
-        !attachmentsUnsupported && !isUploading && draftImages.count < Self.maxImagesPerMessage
+        !attachmentsUnsupported && !isUploading && !isPreparingAttachments && draftImages.count < Self.maxImagesPerMessage
+    }
+
+    /// Claim the whole picker batch before starting any asynchronous imports.
+    func beginAttachmentPreparation() -> Bool {
+        guard canAddImage else { return false }
+        isPreparingAttachments = true
+        return true
+    }
+
+    func finishAttachmentPreparation() {
+        isPreparingAttachments = false
     }
 
     // MARK: - Replying
@@ -415,6 +427,7 @@ final class ConversationModel {
     /// `nil` comes back with `attachmentFailure` saying why.
     @discardableResult
     func send(_ text: String, transcribed: Bool = false) async -> PendingSubmission? {
+        guard !isPreparingAttachments, !isUploading else { return nil }
         sendFailure = nil
         attachmentFailure = nil
 
@@ -614,7 +627,7 @@ final class ConversationModel {
     /// device's behind it, offers nothing to send: reading history never submits.
     @discardableResult
     func sendAgain(after submissionId: String) async -> PendingSubmission? {
-        guard let previous = pending[machine.localSubmissionId(for: submissionId)] else {
+        guard !isPreparingAttachments, !isUploading, let previous = pending[machine.localSubmissionId(for: submissionId)] else {
             return nil
         }
         // An attachment is bound to the submission it went with, so a second submission needs

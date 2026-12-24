@@ -257,6 +257,52 @@ final class StopAndAttachmentTests: XCTestCase {
         XCTAssertEqual(model.images.data(for: "attachment-1"), bytes)
     }
 
+    func testDelayedVideoBlocksSendingAndPickingUntilPhotoAndVideoAreReady() async {
+        let api = FakeFleetAPI()
+        api.reserveResults = ["photo-slot", "video-slot"].map { id in
+            .success(ReserveAttachmentResponse(
+                attachmentId: id, uploadToken: "upload-token", maxBytes: 8_388_608,
+                protocolVersion: ProtocolVersion.current
+            ))
+        }
+        let model = makeModel(api: api, stream: FakeConversationStream(scripts: [script()]))
+        _ = await model.runOnce()
+
+        XCTAssertTrue(model.beginAttachmentPreparation())
+        XCTAssertTrue(model.addImage(bytes))
+        let (video, exporter) = AsyncStream<Data>.makeStream()
+        let batch = Task {
+            defer { model.finishAttachmentPreparation() }
+            for await exported in video {
+                XCTAssertTrue(model.addFile(exported, named: "video.mp4"))
+            }
+        }
+
+        XCTAssertTrue(model.isPreparingAttachments)
+        XCTAssertFalse(model.canAddImage)
+        XCTAssertFalse(model.beginAttachmentPreparation())
+        let early = await model.send("photo and video")
+        XCTAssertNil(early)
+        XCTAssertTrue(api.submissions.isEmpty)
+        XCTAssertFalse(api.calls.contains { call in
+            if case .reserveAttachment = call { return true }
+            return false
+        })
+        XCTAssertEqual(model.draftImages.count, 1)
+
+        exporter.yield(Data([4, 5, 6]))
+        exporter.finish()
+        await batch.value
+        XCTAssertFalse(model.isPreparingAttachments)
+        XCTAssertTrue(model.canAddImage)
+        let sent = await model.send("photo and video")
+        XCTAssertNotNil(sent)
+        XCTAssertEqual(api.submittedAttachments, [[
+            SubmissionAttachmentRef(attachmentId: "photo-slot"),
+            SubmissionAttachmentRef(attachmentId: "video-slot", kind: "file"),
+        ]])
+    }
+
     func testAMessageWithNothingAttachedLeavesTheKeyOutOfItsBody() async {
         let api = FakeFleetAPI()
         let model = makeModel(api: api, stream: FakeConversationStream(scripts: [script()]))
