@@ -63,6 +63,12 @@ protocol FleetAPIClient {
         accessToken: String
     ) async throws -> SessionResponse
 
+    func transcribeAudio(
+        origin: URL, accessToken: String, data: Data, filename: String, mimeType: String
+    ) async throws -> String
+
+    func synthesizeSpeech(origin: URL, accessToken: String, text: String) async throws -> Data
+
     /// `POST /v1/conversations` — opens, or finds again, the conversation with `agent` that this
     /// person calls `externalRef`.
     func openConversation(

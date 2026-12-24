@@ -37,6 +37,7 @@ struct TranscriptEntryView: View {
     var trail: [String] = []
     /// Starts a reply to one of this row's messages. `nil` where replying is not offered.
     var onReply: ((QuotedMessage) -> Void)?
+    var speech: ConversationSpeech?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -229,6 +230,7 @@ struct TranscriptEntryView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+            SpeechPlaybackButton(reply: reply, speech: speech)
             messageFooter(at: reply.at, eventId: reply.id, text: reply.text)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -596,6 +598,27 @@ struct QuotedMessageView: View {
         switch quoted.author {
         case .you: return String(localized: "conversation.speaker.you")
         case .agent: return agentName.isEmpty ? String(localized: "conversation.speaker.agent") : agentName
+        }
+    }
+}
+
+
+/// A completed reply can be read aloud; interim output never goes to synthesis.
+struct SpeechPlaybackButton: View {
+    let reply: AgentReply
+    let speech: ConversationSpeech?
+
+    var body: some View {
+        if let speech, reply.completion == .completed, !reply.text.isEmpty {
+            let playing = speech.isListening(to: reply.id)
+            let title: LocalizedStringKey = playing ? "conversation.speech.stopPlayback" : "conversation.speech.listen"
+            Button {
+                speech.togglePlayback(id: reply.id, text: reply.text)
+            } label: {
+                Label(title, systemImage: playing ? "stop.circle" : "speaker.wave.2")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
         }
     }
 }

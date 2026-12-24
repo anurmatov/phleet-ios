@@ -148,6 +148,7 @@ final class ConversationModel {
     private let stream: ConversationStream
     private let tokens: AccessTokenHolder
     private let origin: URL
+    let speechAudio: ConversationSpeech
 
     /// The agent this thread is with. Fixed for the model's life: a conversation is with one
     /// agent, and another agent is another model.
@@ -298,6 +299,22 @@ final class ConversationModel {
         self.sleep = sleep
         self.prepareImage = prepareImage
         self.buffer = BoundedLiveBuffer(capacity: limits.outboundBufferEvents)
+        self.speechAudio = ConversationSpeech(
+            audio: DeviceConversationAudio(),
+            transcribe: { bytes in
+                try await tokens.authorized { token in
+                    try await api.transcribeAudio(
+                        origin: origin, accessToken: token, data: bytes,
+                        filename: "dictation.m4a", mimeType: "audio/mp4"
+                    )
+                }
+            },
+            synthesize: { text in
+                try await tokens.authorized { token in
+                    try await api.synthesizeSpeech(origin: origin, accessToken: token, text: text)
+                }
+            }
+        )
         self.images = AttachmentImages { attachmentId in
             try await tokens.authorized { token in
                 try await api.attachmentContent(

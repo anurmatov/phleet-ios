@@ -15,6 +15,20 @@ extension CancelAcceptedResponse: ProtocolVersionedResponse {}
 extension ReserveAttachmentResponse: ProtocolVersionedResponse {}
 extension SealedAttachmentResponse: ProtocolVersionedResponse {}
 
+private struct TranscriptionResponse: Decodable, ProtocolVersionedResponse {
+    let protocolVersion: String?
+    let text: String
+
+    enum CodingKeys: String, CodingKey {
+        case protocolVersion = "protocol"
+        case text
+    }
+}
+
+private struct SynthesisBody: Encodable {
+    let text: String
+}
+
 /// The `URLSession` implementation of the chat routes.
 ///
 /// The access token is carried in `Authorization` and appears in no URL — query, path or
@@ -46,6 +60,55 @@ final class URLSessionFleetAPIClient: FleetAPIClient {
             serviceToken: serviceToken
         )
         return try await perform(request)
+    }
+
+    func transcribeAudio(
+        origin: URL, accessToken: String, data: Data, filename: String, mimeType: String
+    ) async throws -> String {
+        let filenameCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")
+        let typeCharacters = filenameCharacters.union(CharacterSet(charactersIn: "/+"))
+        guard !data.isEmpty, data.count <= 8 * 1024 * 1024,
+              !filename.isEmpty, filename.unicodeScalars.allSatisfy(filenameCharacters.contains),
+              mimeType.hasPrefix("audio/"), mimeType.unicodeScalars.allSatisfy(typeCharacters.contains)
+        else { throw FleetAPIError.decoding("invalid audio part") }
+
+        let boundary = UUID().uuidString
+        var request = Self.request(
+            url: try Self.routeURL(origin: origin, path: "/v1/speech/transcribe"),
+            method: "POST", accessToken: accessToken, serviceToken: serviceToken
+        )
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        var body = Data(("--\(boundary)\r\n"
+            + "Content-Disposition: form-data; name=\"audio\"; filename=\"\(filename)\"\r\n"
+            + "Content-Type: \(mimeType)\r\n\r\n").utf8)
+        body.append(data)
+        body.append(contentsOf: "\r\n--\(boundary)--\r\n".utf8)
+        request.httpBody = body
+        let transcript: TranscriptionResponse = try await perform(request)
+        return transcript.text
+    }
+
+    func synthesizeSpeech(origin: URL, accessToken: String, text: String) async throws -> Data {
+        var request = Self.request(
+            url: try Self.routeURL(origin: origin, path: "/v1/speech/synthesize"),
+            method: "POST", accessToken: accessToken, serviceToken: serviceToken
+        )
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try encoder.encode(SynthesisBody(text: Self.speechPrefix(text)))
+        let (data, http) = try await checkedData(request)
+        guard http.mimeType == "audio/mpeg", !data.isEmpty else {
+            throw FleetAPIError.decoding("expected MP3 audio")
+        }
+        return data
+    }
+
+    /// The server measures UTF-16 units; never split a composed character to meet its limit.
+    static func speechPrefix(_ text: String) -> String {
+        var count = 0
+        return String(text.prefix(while: { character in
+            count += String(character).utf16.count
+            return count <= 2000
+        }))
     }
 
     func openConversation(
@@ -199,6 +262,11 @@ final class URLSessionFleetAPIClient: FleetAPIClient {
             accessToken: accessToken,
             serviceToken: serviceToken
         )
+        let (data, _) = try await checkedData(request)
+        return data
+    }
+
+    private func checkedData(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
         do {
@@ -212,8 +280,7 @@ final class URLSessionFleetAPIClient: FleetAPIClient {
         guard (200..<300).contains(http.statusCode) else {
             throw failure(status: http.statusCode, headers: http, data: data)
         }
-        // Raw bytes: there is no body to carry a protocol field, and nothing here decodes them.
-        return data
+        return (data, http)
     }
 
     /// The one address an attachment's bytes move through, in either direction.

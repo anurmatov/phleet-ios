@@ -18,6 +18,7 @@ struct ConversationView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let model: ConversationModel
+    var speech: SessionSpeech = .disabled
 
     /// Told how far the thread has been shown, while it is on screen, so the list it was opened
     /// from does not announce what was just read as new.
@@ -73,9 +74,11 @@ struct ConversationView: View {
         .onChange(of: pickedItems) { _, items in
             addPicked(items)
         }
+        .onDisappear { model.speechAudio.cancel() }
         .onChange(of: scenePhase) { _, newPhase in
             // One coalesced write on the way out, so a cursor is not left behind by a session
             // that ended between windows.
+            if newPhase == .background { model.speechAudio.cancel() }
             if newPhase != .active {
                 Task { await model.advanceCursor(force: true) }
             }
@@ -117,7 +120,8 @@ struct ConversationView: View {
                                 onReply: { message in
                                     model.startReply(to: message)
                                     composerFocused = true
-                                }
+                                },
+                                speech: speech.tts ? model.speechAudio : nil
                             )
                         }
 
@@ -140,6 +144,7 @@ struct ConversationView: View {
                                 spokenPrefix: String(localized: "conversation.recovered"),
                                 copyActionKey: "conversation.copy.reply"
                             )
+                            SpeechPlaybackButton(reply: reply, speech: speech.tts ? model.speechAudio : nil)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityElement(children: .contain)
@@ -296,6 +301,19 @@ struct ConversationView: View {
                     .accessibilityIdentifier(
                         AccessibilityIdentifier.conversationAttachmentNotice.identifier
                     )
+            }
+
+            if let failure = model.speechAudio.failure {
+                Text(String(localized: failure.message))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if model.speechAudio.state == .recording {
+                Label("conversation.speech.recording", systemImage: "waveform")
+                    .font(.caption)
+            } else if model.speechAudio.state == .transcribing {
+                ProgressView("conversation.speech.transcribing")
+                    .font(.caption)
             }
 
             composerControls(draft: draft)
@@ -457,6 +475,7 @@ struct ConversationView: View {
                 composerField(draft: draft)
                 HStack(spacing: 12) {
                     imagePicker
+                    dictationButton(draft: draft)
                     stopButton
                     sendButton(draft: draft)
                 }
@@ -465,9 +484,29 @@ struct ConversationView: View {
             HStack(spacing: 8) {
                 imagePicker
                 composerField(draft: draft)
+                dictationButton(draft: draft)
                 stopButton
                 sendButton(draft: draft)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func dictationButton(draft: Binding<String>) -> some View {
+        if speech.stt {
+            let state = model.speechAudio.state
+            let working = state == .recording || state == .requestingPermission || state == .transcribing
+            let title: LocalizedStringKey = working ? "conversation.speech.stopDictation" : "conversation.speech.dictate"
+            Button {
+                model.speechAudio.toggleDictation { words in
+                    let current = draft.wrappedValue
+                    draft.wrappedValue = current.isEmpty || current.last?.isWhitespace == true
+                        ? current + words : current + " " + words
+                }
+            } label: {
+                Label(title, systemImage: working ? "stop.circle" : "mic").labelStyle(.iconOnly)
+            }
+            .buttonStyle(.borderless)
         }
     }
 

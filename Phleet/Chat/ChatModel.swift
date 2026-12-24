@@ -26,6 +26,7 @@ final class ChatModel {
 
     /// The limits the chat service enforces. The documented defaults until it has said.
     private(set) var limits: SessionLimits = .documentedDefaults
+    private(set) var speech: SessionSpeech = .disabled
 
     /// What the chat service says about each agent's thread, by agent name: when it was last
     /// active and how far it has got. Empty until read, and for an agent never written to.
@@ -169,6 +170,7 @@ final class ChatModel {
                 try await chatAPI.session(origin: origin, accessToken: token)
             }
             limits = session.limits
+            speech = session.speech
             hasReadLimits = true
         } catch {
             // The documented defaults stand.
