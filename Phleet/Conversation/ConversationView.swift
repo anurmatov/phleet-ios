@@ -27,6 +27,9 @@ struct ConversationView: View {
     var openAgent: (() -> Void)?
 
     @State private var announcedCount = 0
+    @State private var followLocalSend = false
+    @State private var scrollRequest = 0
+    private enum TranscriptAnchor: Hashable { case bottom }
     @State private var pickedItems: [PhotosPickerItem] = []
     @State private var showsPhotoLibrary = false
     @State private var showsCamera = false
@@ -104,6 +107,17 @@ struct ConversationView: View {
     }
 
     private var transcript: some View {
+        ScrollViewReader { proxy in
+            transcriptScroll
+                // Keep the local echo and the reply visible even while the keyboard and
+                // composer resize the viewport. Do not pull someone back from older messages.
+                .onChange(of: [scrollRequest, model.machine.entries.count, model.lastAppliedSeq]) { _, _ in
+                    if followLocalSend { proxy.scrollTo(TranscriptAnchor.bottom, anchor: .bottom) }
+                }
+        }
+    }
+
+    private var transcriptScroll: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 let days = dayHeaders
@@ -160,21 +174,16 @@ struct ConversationView: View {
                         )
                     }
                 }
+                Color.clear.frame(height: 1)
+                    .accessibilityHidden(true)
+                    .id(TranscriptAnchor.bottom)
             }
             .padding()
         }
-        // A conversation opens at its newest entry, not its oldest. The stock anchor does it at
-        // render time, so there is no visible flight to the bottom, and the view follows the
-        // bottom as content arrives. Deliberately not a `ScrollViewReader` with offset maths:
-        // scroll position is a view concern and the platform already models it.
-        //
-        // Both of those are asserted by tests. The third criterion in #10 — that an event
-        // arriving while someone has scrolled up leaves the viewport where they left it — is
-        // **not** asserted here and is not claimed: the scripted backend only emits in response
-        // to a send, so there is no unsolicited event to land on a scrolled-up view. Recorded as
-        // a gap on #10 rather than described as behaviour nobody checked.
+        // Keep the platform's initial placement and keyboard behavior.
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
+        .simultaneousGesture(DragGesture().onChanged { _ in followLocalSend = false })
         // Covers the area below short content, so an early thread with two messages in it
         // dismisses on a tap in the empty space the same way a full one does.
         .contentShape(Rectangle())
@@ -694,6 +703,8 @@ struct ConversationView: View {
             // what an unconditional set would do to someone who had just tapped outside.
             let wasFocused = composerFocused
             let agentName = model.agent.agentName
+            followLocalSend = true
+            scrollRequest += 1
             let outgoing = appEnvironment.takeDraft(for: agentName)
             if wasFocused {
                 composerFocused = true
