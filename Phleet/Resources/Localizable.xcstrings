@@ -5603,6 +5603,18 @@
         }
       }
     },
+    "quota.window.monthly" : {
+      "comment" : "Label for a monthly credit or spend quota window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monthly"
+          }
+        }
+      }
+    },
     "quota.window.primary" : {
       "comment" : "Label for a primary rate-limit window.",
       "extractionState" : "manual",

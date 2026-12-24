@@ -51,6 +51,24 @@ final class ProviderQuotaTests: XCTestCase {
         XCTAssertNil(novel.observedAt)
     }
 
+    func testDefaultAndNamedLoginsDecodeWithDistinctIdentities() throws {
+        let json = """
+        [
+          {"provider":"codex","plan":"plus"},
+          {"provider":"codex","profile":" work ","plan":"enterprise_cbp_usage_based"},
+          {"provider":"gemini","profile":"  "}
+        ]
+        """
+        let quotas = try JSONDecoder().decode([ProviderQuota].self, from: Data(json.utf8))
+
+        XCTAssertEqual(quotas.map(\.profile), [nil, "work", nil])
+        XCTAssertEqual(quotas.map(\.id), ["codex", "codex:work", "gemini"])
+        XCTAssertEqual(quotas.map(\.headerTitle), ["Codex", "Codex · work", "Gemini"])
+        XCTAssertEqual(quotas[1].trimmedPlan, "enterprise_cbp_usage_based")
+        XCTAssertTrue(ListSearch.matches(quotas[1], query: "codex work"))
+        XCTAssertFalse(ListSearch.matches(quotas[0], query: "work"))
+    }
+
     func testBadOptionalFieldsCostOnlyThoseFields() throws {
         let json = """
         [
@@ -104,6 +122,7 @@ final class ProviderQuotaTests: XCTestCase {
             ("primary", "Primary"),
             ("secondary", "Secondary"),
             ("limit", "Limit"),
+            ("individual_limit", "Monthly"),
             ("daily_flash_tier", "daily flash tier")
         ]
         for (kind, expected) in cases {

@@ -277,6 +277,8 @@ extension ProviderQuotaWindow {
             return String(localized: "quota.window.secondary", bundle: .main)
         case "limit":
             return String(localized: "quota.window.limit", bundle: .main)
+        case "individual_limit":
+            return String(localized: "quota.window.monthly", bundle: .main)
         default:
             return kind.replacingOccurrences(of: "_", with: " ")
         }
@@ -316,12 +318,9 @@ extension ProviderQuota {
         }
     }
 
-    /// Provider name with its optional subscription plan (e.g. `Codex (plus)`).
+    /// Provider and credential profile; the plan is shown separately.
     var headerTitle: String {
-        if let plan = trimmedPlan {
-            return "\(displayName) (\(plan))"
-        }
-        return displayName
+        profile.map { "\(displayName) · \($0)" } ?? displayName
     }
 
     /// Overall tone: `limited` or remaining <= 10% is danger; `warning` or remaining <= 25% is

@@ -387,6 +387,14 @@ struct ProviderQuotaRow: View {
                 }
             }
 
+            if let plan = quota.trimmedPlan {
+                Text(verbatim: plan)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
             ForEach(Array(quota.windows.enumerated()), id: \.offset) { _, window in
                 ProviderQuotaWindowRow(window: window, now: now)
             }
@@ -419,7 +427,8 @@ struct ProviderQuotaRow: View {
 
     /// One spoken summary: provider (+ plan), status, each window, and snapshot age.
     static func spokenLabel(for quota: ProviderQuota, now: Date) -> String {
-        var parts = [quota.headerTitle, quota.status.localizedLabel]
+        let title = quota.trimmedPlan.map { "\(quota.headerTitle) (\($0))" } ?? quota.headerTitle
+        var parts = [title, quota.status.localizedLabel]
         for window in quota.windows {
             var windowParts = [window.localizedLabel]
             if let remaining = window.remainingPercent {
