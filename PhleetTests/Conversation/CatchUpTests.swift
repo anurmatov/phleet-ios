@@ -152,7 +152,9 @@ final class CatchUpTests: XCTestCase {
         api.openResults = [.success(open(nextSeq: 904)), .success(open(nextSeq: 905))]
         // The first open sees an earlier snapshot; its forward read fails on the later attach.
         api.openResults.insert(.success(open(nextSeq: 900)), at: 0)
-        let intervening = (900...904).map { TestEvent.text("s-\($0)", seq: $0, text: "Event \($0)") }
+        let intervening = (900...904).map { (seq: Int) in
+            TestEvent.text("s-\(seq)", seq: seq, text: "Event \(seq)")
+        }
         api.historyResults = [
             .failure(FleetAPIError.transport("snapshot read interrupted")),
             .success(page(nextAfterSeq: 899))
