@@ -979,15 +979,16 @@ extension ProviderQuotaWindow: Decodable {
     }
 }
 
-/// One cloud provider's latest rate-limit snapshot, as agents reported it on heartbeats.
+/// The latest rate-limit snapshot for one provider login.
 struct ProviderQuota: Hashable, Sendable, Identifiable {
     let provider: String
+    let profile: String?
     let status: ProviderQuotaStatus
     let plan: String?
     let windows: [ProviderQuotaWindow]
     let observedAt: Date?
 
-    var id: String { provider }
+    var id: String { profile.map { "\(provider):\($0)" } ?? provider }
 
     /// The plan name when non-blank, `nil` otherwise.
     var trimmedPlan: String? {
@@ -1004,12 +1005,15 @@ struct ProviderQuota: Hashable, Sendable, Identifiable {
 
     init(
         provider: String,
+        profile: String? = nil,
         status: ProviderQuotaStatus = .ok,
         plan: String? = nil,
         windows: [ProviderQuotaWindow] = [],
         observedAt: Date? = nil
     ) {
         self.provider = provider
+        let trimmedProfile = profile?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.profile = trimmedProfile?.isEmpty == false ? trimmedProfile : nil
         self.status = status
         self.plan = plan
         self.windows = windows
@@ -1020,7 +1024,7 @@ struct ProviderQuota: Hashable, Sendable, Identifiable {
 extension ProviderQuota: Decodable {
 
     private enum CodingKeys: String, CodingKey {
-        case provider, status, plan, windows, observedAt
+        case provider, profile, status, plan, windows, observedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -1036,6 +1040,7 @@ extension ProviderQuota: Decodable {
         }
         self.init(
             provider: provider,
+            profile: container.lenient(String.self, .profile),
             status: ProviderQuotaStatus.parse(container.lenient(String.self, .status)),
             plan: container.lenient(String.self, .plan),
             windows: container.lenient(LossyList<ProviderQuotaWindow>.self, .windows)?.items ?? [],

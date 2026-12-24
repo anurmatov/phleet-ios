@@ -58,6 +58,7 @@ enum ListSearch {
             fields: [
                 quota.provider,
                 quota.displayName,
+                quota.profile,
                 quota.trimmedPlan
             ],
             query: query
