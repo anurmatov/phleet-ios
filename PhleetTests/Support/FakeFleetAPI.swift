@@ -178,6 +178,16 @@ final class FakeFleetAPI: FleetAPIClient {
 
     // MARK: - FleetAPIClient
 
+    func transcribeAudio(
+        origin: URL, accessToken: String, data: Data, filename: String, mimeType: String
+    ) async throws -> String {
+        throw FleetAPIError.unexpectedStatus(404)
+    }
+
+    func synthesizeSpeech(origin: URL, accessToken: String, text: String) async throws -> Data {
+        throw FleetAPIError.unexpectedStatus(404)
+    }
+
     func session(origin: URL, accessToken: String) async throws -> SessionResponse {
         try lock.withLock {
             calls.append(.session)

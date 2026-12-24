@@ -74,6 +74,7 @@ struct ChatView: View {
             // bar under it would put two rows of controls where a thumb expects one.
             ConversationView(
                 model: model.conversation(for: agent),
+                speech: model.speech,
                 onSeen: { position in model.markSeen(agent, position: position) },
                 openAgent: agentOpener(for: agent)
             )

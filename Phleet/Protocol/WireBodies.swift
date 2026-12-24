@@ -226,26 +226,36 @@ struct SessionLimits: Equatable, Sendable, Decodable {
     }
 }
 
+struct SessionSpeech: Equatable, Sendable, Decodable {
+    let stt: Bool
+    let tts: Bool
+
+    static let disabled = Self(stt: false, tts: false)
+}
+
 /// `GET /v1/session`: who the chat service takes this phone to be, and the limits it enforces.
 struct SessionResponse: Equatable, Sendable, Decodable {
     let protocolVersion: String?
     let principalId: String
     let limits: SessionLimits
+    let speech: SessionSpeech
 
     private enum CodingKeys: String, CodingKey {
         case protocolVersion = "protocol"
         case principalId
-        case limits
+        case limits, speech
     }
 
     init(
         principalId: String,
         limits: SessionLimits,
-        protocolVersion: String? = nil
+        protocolVersion: String? = nil,
+        speech: SessionSpeech = .disabled
     ) {
         self.protocolVersion = protocolVersion
         self.principalId = principalId
         self.limits = limits
+        self.speech = speech
     }
 
     init(from decoder: Decoder) throws {
@@ -254,6 +264,7 @@ struct SessionResponse: Equatable, Sendable, Decodable {
         principalId = try container.decode(String.self, forKey: .principalId)
         limits = try container.decodeIfPresent(SessionLimits.self, forKey: .limits)
             ?? SessionLimits.documentedDefaults
+        speech = try container.decodeIfPresent(SessionSpeech.self, forKey: .speech) ?? .disabled
     }
 }
 
