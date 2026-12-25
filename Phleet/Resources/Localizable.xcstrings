@@ -1,6 +1,72 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "a11y.about.close" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "a11y.about.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About Phleet"
+          }
+        }
+      }
+    },
+    "a11y.about.phoneSetup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phone setup guide"
+          }
+        }
+      }
+    },
+    "a11y.about.privacy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy Policy"
+          }
+        }
+      }
+    },
+    "a11y.about.source" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub repository"
+          }
+        }
+      }
+    },
+    "a11y.about.website" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phleet website"
+          }
+        }
+      }
+    },
     "a11y.agentAction.action" : {
       "comment" : "Spoken label for an agent action button.",
       "extractionState" : "manual",
@@ -1363,7 +1429,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A native iOS client for a Fleet server you supply."
+            "value" : "Connect directly to your Phleet server. No Phleet account or cloud relay."
           }
         }
       }
@@ -2051,6 +2117,39 @@
         }
       }
     },
+    "about.close" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "about.links" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project links"
+          }
+        }
+      }
+    },
+    "about.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About Phleet"
+          }
+        }
+      }
+    },
     "about.phoneSetup" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2073,6 +2172,28 @@
         }
       }
     },
+    "about.private.summary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your phone connects to your Phleet server without a Phleet account or cloud relay. Use Tailscale HTTPS for private access, or connect through a Cloudflare Tunnel or an HTTPS reverse proxy."
+          }
+        }
+      }
+    },
+    "about.private.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Private connection"
+          }
+        }
+      }
+    },
     "about.source" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2091,6 +2212,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "About"
+          }
+        }
+      }
+    },
+    "about.version %@ %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %1$@ (build %2$@)"
           }
         }
       }
@@ -6121,7 +6253,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A native iOS client for a Fleet server you supply."
+            "value" : "Connect directly to your Phleet server. No Phleet account or cloud relay."
           }
         }
       }
@@ -7072,6 +7204,17 @@
         }
       }
     },
+    "setup.confirmation.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan or paste a code, then check the address. Nothing is sent until you tap Connect."
+          }
+        }
+      }
+    },
     "setup.connect" : {
       "comment" : "Button that signs this phone in with the scanned code.",
       "extractionState" : "manual",
@@ -7312,14 +7455,46 @@
         }
       }
     },
-    "setup.paste.help" : {
-      "comment" : "Explains pasting a setup code instead of scanning it.",
+    "setup.private.detail" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No camera to hand? Copy the setup code as text and paste it here. It is checked the same way, and nothing is sent until you connect."
+            "value" : "Use Tailscale HTTPS for fully private access or a Cloudflare Tunnel without opening router ports. An HTTPS reverse proxy also works."
+          }
+        }
+      }
+    },
+    "setup.private.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Private networking"
+          }
+        }
+      }
+    },
+    "setup.qr.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan a code from the dashboard: Credentials → Devices for owners, or Users for invited members."
+          }
+        }
+      }
+    },
+    "setup.qr.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-scan QR setup"
           }
         }
       }
@@ -7380,18 +7555,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Through an access proxy, with the service token in the code"
-          }
-        }
-      }
-    },
-    "setup.steps" : {
-      "comment" : "How to get a setup code, on the setup screen.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On the dashboard, open Credentials → Devices → Connect a phone, and scan the code it shows. Your phone must be able to reach the server over HTTPS. Keep it private with Tailscale HTTPS, or use an HTTPS reverse proxy or tunnel."
           }
         }
       }

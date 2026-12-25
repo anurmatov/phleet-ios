@@ -13,11 +13,13 @@ struct SetupView: View {
     @State private var model: SetupModel?
     @State private var isScanning = false
     @State private var isShowingDemo = false
+    @State private var isShowingAbout = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(spacing: 20) {
                 header
+                setupGuide
 
                 if let notice = appEnvironment.signedOutNotice {
                     noticeView(notice)
@@ -27,13 +29,17 @@ struct SetupView: View {
                     content(model)
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    AboutLinks()
+                Button {
+                    isShowingAbout = true
+                } label: {
+                    Label("about.open", systemImage: "info.circle")
                 }
-                .font(.footnote)
+                .accessibilityIdentifier(AccessibilityIdentifier.aboutOpen.identifier)
+                .accessibilityLabel(AccessibilityIdentifier.aboutOpen.localizedLabel)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: 480)
             .padding()
+            .frame(maxWidth: .infinity)
         }
         .sheet(isPresented: $isScanning) {
             SetupCodeScannerSheet(
@@ -43,6 +49,18 @@ struct SetupView: View {
                 },
                 cancel: { isScanning = false }
             )
+        }
+        .sheet(isPresented: $isShowingAbout) {
+            NavigationStack {
+                AboutView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("about.close") { isShowingAbout = false }
+                                .accessibilityIdentifier(AccessibilityIdentifier.aboutClose.identifier)
+                                .accessibilityLabel(AccessibilityIdentifier.aboutClose.localizedLabel)
+                        }
+                    }
+            }
         }
         .fullScreenCover(isPresented: $isShowingDemo) {
             DemoPreview { isShowingDemo = false }
@@ -55,7 +73,14 @@ struct SetupView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(spacing: 8) {
+            Image(systemName: "server.rack")
+                .font(.largeTitle)
+                .foregroundStyle(Color.accentColor)
+                .padding(12)
+                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                .accessibilityHidden(true)
+
             Text("root.title")
                 .font(.largeTitle)
                 .fontWeight(.semibold)
@@ -68,25 +93,46 @@ struct SetupView: View {
                 .accessibilityIdentifier(AccessibilityIdentifier.rootPurpose.identifier)
                 .accessibilityLabel(AccessibilityIdentifier.rootPurpose.localizedLabel)
         }
+        .multilineTextAlignment(.center)
+    }
+
+    private var setupGuide: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            guideRow("setup.qr.title", detail: "setup.qr.detail", icon: "qrcode")
+            Divider()
+            guideRow("setup.private.title", detail: "setup.private.detail", icon: "lock.shield")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func guideRow(_ title: LocalizedStringKey, detail: LocalizedStringKey, icon: String) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail).font(.footnote).foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: icon)
+                .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func content(_ model: SetupModel) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("setup.steps")
-                .font(.body)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
+        VStack(spacing: 12) {
             scanButton(model)
-
-            pasteButton(model)
-
-            Button("demo.preview") { isShowingDemo = true }
-                .buttonStyle(.bordered)
-                .disabled(model.isConnecting)
 
             if let code = model.code {
                 scanned(code)
                 connectButton(model)
+            } else {
+                Text("setup.confirmation.help")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
 
             if let message = model.message {
@@ -95,7 +141,26 @@ struct SetupView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier(AccessibilityIdentifier.setupMessage.identifier)
             }
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    pasteButton(model)
+                    demoButton(model)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+
+                VStack(spacing: 8) {
+                    pasteButton(model)
+                    demoButton(model)
+                }
+            }
         }
+    }
+
+    private func demoButton(_ model: SetupModel) -> some View {
+        Button("demo.preview") { isShowingDemo = true }
+            .buttonStyle(.bordered)
+            .disabled(model.isConnecting)
     }
 
     @ViewBuilder
@@ -136,22 +201,15 @@ struct SetupView: View {
     /// The system's own paste button, so the clipboard is read because the person tapped it and
     /// no permission prompt interrupts.
     private func pasteButton(_ model: SetupModel) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            PasteButton(payloadType: String.self) { strings in
-                guard let text = strings.first else { return }
-                Task { @MainActor in
-                    model.apply(scanned: text)
-                }
+        PasteButton(payloadType: String.self) { strings in
+            guard let text = strings.first else { return }
+            Task { @MainActor in
+                model.apply(scanned: text)
             }
-            .disabled(model.isConnecting)
-            .accessibilityIdentifier(AccessibilityIdentifier.setupPaste.identifier)
-            .accessibilityLabel(AccessibilityIdentifier.setupPaste.localizedLabel)
-
-            Text("setup.paste.help")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .disabled(model.isConnecting)
+        .accessibilityIdentifier(AccessibilityIdentifier.setupPaste.identifier)
+        .accessibilityLabel(AccessibilityIdentifier.setupPaste.localizedLabel)
     }
 
     /// What the code says, for a person to check before anything is sent to it.

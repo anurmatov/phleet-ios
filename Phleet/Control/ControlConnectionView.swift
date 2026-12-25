@@ -49,7 +49,13 @@ struct ControlConnectionView: View {
                 signOutSection
 
                 Section {
-                    AboutLinks()
+                    NavigationLink {
+                        AboutView()
+                    } label: {
+                        Label("about.open", systemImage: "info.circle")
+                    }
+                    .accessibilityIdentifier(AccessibilityIdentifier.aboutOpen.identifier)
+                    .accessibilityLabel(AccessibilityIdentifier.aboutOpen.localizedLabel)
                 } header: {
                     Text("about.title")
                 }

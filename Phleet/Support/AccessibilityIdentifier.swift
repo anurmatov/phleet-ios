@@ -158,6 +158,12 @@ enum AccessibilityIdentifier: String, CaseIterable {
 
     case agentDetailChat = "agentDetail.chat"
     case setupPaste = "setup.paste"
+    case aboutOpen = "about.open"
+    case aboutClose = "about.close"
+    case aboutWebsite = "about.website"
+    case aboutPhoneSetup = "about.phoneSetup"
+    case aboutSource = "about.source"
+    case aboutPrivacy = "about.privacy"
     case connectionConfirmOwner = "connection.confirmOwner"
 
     case chatAgentState = "chat.agentState"
