@@ -31,6 +31,21 @@ final class ChatModel {
     /// What the chat service says about each agent's thread, by agent name: when it was last
     /// active and how far it has got. Empty until read, and for an agent never written to.
     private(set) var threads: [String: ConversationSummary] = [:]
+    /// The newest activity observed from either a list snapshot or an open thread.
+    private var activityByAgent: [String: Date] = [:]
+
+    var orderedAgents: [ChatAgent] {
+        agents.sorted { lhs, rhs in
+            switch (lastActivity(lhs), lastActivity(rhs)) {
+            case let (left?, right?) where left != right: return left > right
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default:
+                let byName = lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName)
+                return byName == .orderedSame ? lhs.agentName < rhs.agentName : byName == .orderedAscending
+            }
+        }
+    }
 
     /// The furthest position this phone has shown of each thread, by agent name.
     private(set) var seenPositions: [String: Int]
@@ -98,7 +113,12 @@ final class ChatModel {
     }
 
     func lastActivity(_ agent: ChatAgent) -> Date? {
-        threads[agent.agentName]?.lastActivityAt
+        activityByAgent[agent.agentName]
+    }
+
+    private func noteActivity(_ date: Date, agentName: String) {
+        if let previous = activityByAgent[agentName], date <= previous { return }
+        activityByAgent[agentName] = date
     }
 
     /// The thread's newest message as one line, with the person's own marked as theirs. `nil`
@@ -138,6 +158,9 @@ final class ChatModel {
             for conversation in list.conversations
             where conversation.externalRef == ConversationModel.externalRef {
                 byAgent[conversation.agent] = conversation
+                if let date = conversation.lastActivityAt {
+                    noteActivity(date, agentName: conversation.agent)
+                }
             }
             threads = byAgent
         } catch {
@@ -156,7 +179,9 @@ final class ChatModel {
             return existing
         }
         let model = makeConversation(agent, limits)
-        conversations[agent.agentName] = model
+        let name = agent.agentName
+        model.onActivity = { [weak self] date in self?.noteActivity(date, agentName: name) }
+        conversations[name] = model
         return model
     }
 
