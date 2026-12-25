@@ -197,9 +197,12 @@ struct ConversationView: View {
                         }
                     }
                     .onChange(of: model.searchScrollRevision) { _, _ in
-                        followsBottom = model.highlightedRow == nil
-                        if let row = model.highlightedRow { proxy.scrollTo(row, anchor: .center) }
-                        else { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
+                        followsBottom = model.highlightedEventID == nil
+                        if let eventID = model.highlightedEventID {
+                            proxy.scrollTo(TranscriptEventAnchor(eventID: eventID), anchor: .top)
+                        } else {
+                            proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                        }
                     }
                     .onChange(of: model.displayedTranscript.entries.first?.id) { old, _ in
                         guard !followsBottom, let old,
@@ -252,7 +255,8 @@ struct ConversationView: View {
                                         model.startReply(to: message)
                                         composerFocused = true
                                     },
-                                    speech: speech.tts ? model.speechAudio : nil
+                                    speech: speech.tts ? model.speechAudio : nil,
+                                    highlightedEventID: model.highlightedEventID
                                 )
                             }
 
@@ -282,11 +286,7 @@ struct ConversationView: View {
                             .accessibilityIdentifier(
                                 AccessibilityIdentifier.conversationAgentReply.identifier
                             )
-                        }
-                    }
-                    .background {
-                        if model.highlightedRow == entry.id {
-                            RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18))
+                            .modifier(TranscriptEventTarget(eventID: reply.id, highlighted: model.highlightedEventID))
                         }
                     }
                     .id(entry.id)
@@ -306,7 +306,7 @@ struct ConversationView: View {
             .onGeometryChange(for: CGRect.self) { geometry in
                 geometry.frame(in: .named(Self.transcriptSpace))
             } action: { new in
-                guard model.detachedHistory == nil, model.highlightedRow == nil else { return }
+                guard model.detachedHistory == nil, model.highlightedEventID == nil else { return }
                 let old = transcriptFrame ?? new
                 let resized = measuredViewportHeight != viewportHeight
                 transcriptFrame = new
@@ -350,7 +350,7 @@ struct ConversationView: View {
                     readerIsScrolling = phase == .interacting || phase == .decelerating
                     // Do not fight momentum by restoring an anchor while the drag is settling.
                     if phase == .idle, oldPhase == .interacting || oldPhase == .decelerating,
-                       !followsBottom, model.detachedHistory == nil, model.highlightedRow == nil,
+                       !followsBottom, model.detachedHistory == nil, model.highlightedEventID == nil,
                        context.geometry.visibleRect.minY <= 60 {
                         Task { await model.loadOlderHistory() }
                     }

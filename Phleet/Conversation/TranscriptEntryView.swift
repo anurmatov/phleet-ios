@@ -1,6 +1,29 @@
 import SwiftUI
 import UIKit
 
+struct TranscriptEventAnchor: Hashable {
+    let eventID: String
+}
+
+struct TranscriptEventTarget: ViewModifier {
+    let eventID: String?
+    let highlighted: String?
+
+    func body(content: Content) -> some View {
+        if let eventID {
+            content
+                .background {
+                    if highlighted == eventID {
+                        RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18))
+                    }
+                }
+                .id(TranscriptEventAnchor(eventID: eventID))
+        } else {
+            content
+        }
+    }
+}
+
 /// One submission and its answer: an accessibility **container** holding addressable parts.
 ///
 /// It was one merged element until #9. `.accessibilityElement(children: .ignore)` collapses the
@@ -38,6 +61,7 @@ struct TranscriptEntryView: View {
     /// Starts a reply to one of this row's messages. `nil` where replying is not offered.
     var onReply: ((QuotedMessage) -> Void)?
     var speech: ConversationSpeech?
+    var highlightedEventID: String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -61,12 +85,14 @@ struct TranscriptEntryView: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
 
-            humanBody
+            VStack(alignment: .leading, spacing: 6) { humanBody }
+                .modifier(TranscriptEventTarget(eventID: record.textEventId, highlighted: highlightedEventID))
 
             stateRow
 
             ForEach(record.interim) { said in
                 interimView(said)
+                    .modifier(TranscriptEventTarget(eventID: said.id, highlighted: highlightedEventID))
             }
 
             if record.state.ownsProgressIndicator {
@@ -80,6 +106,7 @@ struct TranscriptEntryView: View {
 
             if let reply = record.reply {
                 replyView(reply)
+                    .modifier(TranscriptEventTarget(eventID: reply.id, highlighted: highlightedEventID))
             }
         }
     }

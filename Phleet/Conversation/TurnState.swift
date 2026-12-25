@@ -286,19 +286,14 @@ struct TurnStateMachine: Equatable, Sendable {
         return nil
     }
 
-    /// Search indexes durable event ids; most such events are rendered on a submission row.
-    func rowID(for eventID: String) -> String? {
-        for entry in entries {
-            if case .recoveredAnswer(let reply) = entry, reply.id == eventID { return entry.id }
+    func containsSearchEvent(_ eventID: String) -> Bool {
+        records.values.contains {
+            $0.textEventId == eventID || $0.reply?.id == eventID
+                || $0.interim.contains(where: { $0.id == eventID })
+        } || entries.contains {
+            if case .recoveredAnswer(let reply) = $0 { return reply.id == eventID }
+            return false
         }
-        for id in submissionOrder {
-            guard let record = records[id] else { continue }
-            if record.textEventId == eventID || record.reply?.id == eventID
-                || record.interim.contains(where: { $0.id == eventID }) {
-                return TranscriptEntry.submission(id).id
-            }
-        }
-        return nil
     }
 
     /// Replay from the new prefix so a turn split by the page boundary is reduced in order.

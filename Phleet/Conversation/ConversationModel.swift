@@ -187,7 +187,7 @@ final class ConversationModel {
     private(set) var searchError = false
     private(set) var submittedQuery: String?
     private(set) var detachedHistory: DetachedHistory?
-    private(set) var highlightedRow: String?
+    private(set) var highlightedEventID: String?
     private(set) var searchScrollRevision = 0
     @ObservationIgnored private(set) var searchTask: Task<Void, Never>?
     @ObservationIgnored private var searchGeneration = 0
@@ -1091,7 +1091,7 @@ final class ConversationModel {
         defer { isLoadingOlderHistory = false }
         do {
             let page = try await history(conversationId: conversationId, beforeSeq: beforeSeq)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, oldestLoadedSeq == beforeSeq else { return }
             let events = backwardEvents(page, beforeSeq: beforeSeq)
             if let oldest = events.first?.seq {
                 machine.prependHistory(events)
@@ -1217,7 +1217,7 @@ extension ConversationModel {
     func jumpToLatest() {
         invalidateSearchRequest()
         detachedHistory = nil
-        focusSearchRow(nil)
+        focusSearchEvent(nil)
     }
 
     func searchMessages(_ text: String) {
@@ -1278,9 +1278,9 @@ extension ConversationModel {
                 }
             }
             guard self.isCurrentSearch(generation) else { return }
-            if !older && (page.gap != nil || !page.hasMore
-                          || page.nextAfterSeq >= (self.machine.firstEventSeq ?? self.lastAppliedSeq)) {
-                self.jumpToLatest()
+            if !older && page.gap != nil {
+                // Retention removed the bridge. Do not present disjoint history as continuous.
+                self.searchError = true
                 return
             }
             let updated = DetachedHistory(
@@ -1289,23 +1289,34 @@ extension ConversationModel {
                 hasNewer: older ? history.hasNewer : page.hasMore && !page.events.isEmpty,
                 nextAfterSeq: older ? history.nextAfterSeq : page.nextAfterSeq
             )
-            self.detachedHistory = updated
-            if !older, let row = page.events.lazy.compactMap({
-                updated.transcript.rowID(for: $0.eventId)
-            }).first {
-                self.focusSearchRow(row)
+            if !older, let liveFirst = self.machine.firstEventSeq, updated.nextAfterSeq >= liveFirst {
+                let prefix = updated.events.filter { ($0.seq ?? liveFirst) < liveFirst }
+                if let oldest = prefix.first?.seq {
+                    self.machine.prependHistory(prefix)
+                    self.oldestLoadedSeq = oldest
+                    self.hasOlderHistory = updated.hasOlder
+                }
+                self.detachedHistory = nil
+            } else {
+                self.detachedHistory = updated
+            }
+            if !older, let event = page.events.first(where: {
+                self.displayedTranscript.containsSearchEvent($0.eventId)
+            }) {
+                self.focusSearchEvent(event.eventId)
             }
         }
     }
 
     private func showMatch(at index: Int, generation: Int, conversationId: String) async throws {
+        guard isCurrentSearch(generation), searchMatches.indices.contains(index) else { return }
         searchIndex = index
         let match = searchMatches[index]
-        if let row = machine.rowID(for: match.eventId) {
+        if machine.containsSearchEvent(match.eventId) {
             detachedHistory = nil
-            focusSearchRow(row)
-        } else if let row = detachedHistory?.transcript.rowID(for: match.eventId) {
-            focusSearchRow(row)
+            focusSearchEvent(match.eventId)
+        } else if detachedHistory?.transcript.containsSearchEvent(match.eventId) == true {
+            focusSearchEvent(match.eventId)
         } else {
             let page = try await tokens.authorized { token in
                 try await api.window(
@@ -1318,12 +1329,12 @@ extension ConversationModel {
                 events: page.events, hasOlder: page.hasOlder == true, hasNewer: page.hasNewer == true,
                 nextAfterSeq: page.nextAfterSeq
             )
-            guard let row = window.transcript.rowID(for: match.eventId) else {
+            guard window.transcript.containsSearchEvent(match.eventId) else {
                 searchError = true
                 return
             }
             detachedHistory = window
-            focusSearchRow(row)
+            focusSearchEvent(match.eventId)
         }
     }
 
@@ -1337,8 +1348,8 @@ extension ConversationModel {
         }
     }
 
-    private func focusSearchRow(_ row: String?) {
-        highlightedRow = row
+    private func focusSearchEvent(_ eventID: String?) {
+        highlightedEventID = eventID
         searchScrollRevision += 1
     }
 
@@ -1359,6 +1370,7 @@ extension ConversationModel {
         let generation = searchGeneration
         isSearching = true
         searchTask = Task {
+            guard isCurrentSearch(generation) else { return }
             do {
                 try await operation(generation)
             } catch {

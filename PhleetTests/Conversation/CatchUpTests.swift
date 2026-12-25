@@ -121,7 +121,7 @@ final class CatchUpTests: XCTestCase {
 
         model.searchMessages("Match")
         await model.searchTask?.value
-        XCTAssertEqual(model.highlightedRow, "submission:search-50")
+        XCTAssertEqual(model.highlightedEventID, searchHit(50).eventId)
         XCTAssertEqual(model.displayedTranscript.orderedRecords.map(\.id), ["search-50"])
         stream.push([.event(TestEvent.text("background", seq: 901, text: "Arrived in the background"))],
                     finishing: true)
@@ -140,7 +140,8 @@ final class CatchUpTests: XCTestCase {
         XCTAssertEqual(api.catchUpCursors, [900, 50, 51])
         XCTAssertEqual(model.lastAppliedSeq, 901)
         XCTAssertNil(model.detachedHistory)
-        XCTAssertEqual(model.displayedTranscript.orderedRecords.map(\.id), ["live", "background"])
+        XCTAssertEqual(model.displayedTranscript.orderedRecords.map(\.id),
+                       ["earlier", "search-50", "middle", "live", "background"])
     }
 
     func testDelayedWindowCannotOverrideNewerSearchIntent() async {
@@ -182,9 +183,65 @@ final class CatchUpTests: XCTestCase {
             await obsolete?.value
             await model.searchTask?.value
             XCTAssertNil(model.detachedHistory, action)
-            XCTAssertEqual(model.highlightedRow, action == "newer" ? "submission:search-900" : nil)
+            XCTAssertEqual(model.highlightedEventID, action == "newer" ? searchHit(900).eventId : nil)
             XCTAssertFalse(model.isSearching)
         }
+    }
+
+    func testQueuedMatchNavigationCannotStartAfterClosingOrReplacingSearch() async {
+        for replace in [false, true] {
+            let api = FakeFleetAPI()
+            api.openResults = [.success(open(nextSeq: 901))]
+            api.historyResults = [.success(page(
+                events: [TestEvent.text("search-900", seq: 900, text: "Live match")], nextAfterSeq: 900
+            ))]
+            api.searchResults = [
+                ConversationSearchResponse(protocolVersion: nil, matches: [searchHit(900), searchHit(50)], hasMore: false)
+            ]
+            api.onWindow = { _ in
+                XCTFail("Cancelled queued navigation must not start a request")
+                throw FleetAPIError.transport("unexpected window")
+            }
+            let model = makeModel(api: api, stream: FakeConversationStream())
+            _ = await model.runOnce()
+            model.searchMessages("Match")
+            await model.searchTask?.value
+            model.moveSearchMatch(by: 1)
+            let queued = model.searchTask
+            if replace { model.searchMessages("replacement with no results") }
+            else { model.closeSearch() }
+            await queued?.value
+            await model.searchTask?.value
+            XCTAssertNil(model.detachedHistory)
+            XCTAssertNil(model.highlightedEventID)
+            XCTAssertFalse(model.isSearching)
+        }
+    }
+
+    func testPromptAndLongReplyInOneSubmissionAreDistinctSearchTargets() async {
+        let api = FakeFleetAPI()
+        let prompt = TestEvent.text("same", seq: 899, text: "Keyword in prompt")
+        let reply = TestEvent.final("same", seq: 900, text: String(repeating: "Keyword in long reply. ", count: 80))
+        api.openResults = [.success(open(nextSeq: 901))]
+        api.historyResults = [.success(page(events: [prompt, reply], nextAfterSeq: 900))]
+        api.searchResults = [ConversationSearchResponse(
+            protocolVersion: nil,
+            matches: [reply, prompt].map {
+                ConversationSearchMatch(seq: $0.seq ?? 0, eventId: $0.eventId, kind: $0.kind.rawValue,
+                                        emittedAt: nil, snippet: "Keyword")
+            },
+            hasMore: false
+        )]
+        let model = makeModel(api: api, stream: FakeConversationStream())
+        _ = await model.runOnce()
+        model.searchMessages("Keyword")
+        await model.searchTask?.value
+        XCTAssertEqual(model.highlightedEventID, reply.eventId)
+        model.moveSearchMatch(by: 1)
+        await model.searchTask?.value
+        XCTAssertEqual(model.highlightedEventID, prompt.eventId)
+        XCTAssertNil(model.detachedHistory)
+        XCTAssertEqual(model.machine.entries, [.submission("same")])
     }
 
     func testCancelledMatchPaginationClearsLoadingState() async {
