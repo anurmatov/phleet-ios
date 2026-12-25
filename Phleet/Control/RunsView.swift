@@ -16,18 +16,8 @@ struct RunsView: View {
     @State private var query = ""
 
     var body: some View {
-        List {
-            if case .failed(let failure) = runs.closedLoad {
-                Section {
-                    FleetStatusRow(symbolName: failure.symbolName, messageKey: failure.messageKey)
-                }
-            }
-
-            section("runs.running.title", empty: "runs.running.empty", runs: fleet.runningRuns, asTree: true)
-            section("runs.stopped.title", empty: "runs.stopped.empty", runs: runs.stopped)
-            section("runs.finished.title", empty: "runs.finished.empty", runs: runs.finished)
-
-            windowSection
+        TimelineView(.explicit(fleet.runScheduleDates)) { _ in
+            runList
         }
         .navigationTitle(Text("runs.title"))
         .searchable(text: $query, prompt: Text("runs.search.prompt"))
@@ -81,6 +71,22 @@ struct RunsView: View {
         }
         .task {
             await runs.refreshClosed()
+        }
+    }
+
+    private var runList: some View {
+        List {
+            if case .failed(let failure) = runs.closedLoad {
+                Section {
+                    FleetStatusRow(symbolName: failure.symbolName, messageKey: failure.messageKey)
+                }
+            }
+
+            section("runs.running.title", empty: "runs.running.empty", runs: fleet.runningRuns, asTree: true)
+            section("runs.stopped.title", empty: "runs.stopped.empty", runs: runs.stopped)
+            section("runs.finished.title", empty: "runs.finished.empty", runs: runs.finished)
+
+            windowSection
         }
     }
 

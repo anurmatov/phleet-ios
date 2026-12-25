@@ -254,10 +254,28 @@ final class ControlPlaneModel {
 
     // MARK: - Derived
 
-    /// Runs that are in progress, oldest first.
+    /// Runs that have reached execution, oldest first.
     var runningRuns: [WorkflowRun] {
-        runs.filter(\.isRunning).sorted {
+        let date = now()
+        return runs.filter { $0.isRunning && !$0.isScheduled(at: date) }.sorted {
             ($0.startTime ?? .distantFuture, $0.identity) < ($1.startTime ?? .distantFuture, $1.identity)
+        }
+    }
+
+    /// Runs that have not reached execution, soonest first.
+    var oneTimeRuns: [WorkflowRun] {
+        scheduledRuns(at: now())
+    }
+
+    /// Redraw both lists at the fire times without waiting for the next fleet poll.
+    var runScheduleDates: [Date] {
+        let date = now()
+        return [date] + scheduledRuns(at: date).compactMap(\.executionTime)
+    }
+
+    private func scheduledRuns(at date: Date) -> [WorkflowRun] {
+        runs.filter { $0.isScheduled(at: date) }.sorted {
+            ($0.executionTime ?? .distantFuture, $0.identity) < ($1.executionTime ?? .distantFuture, $1.identity)
         }
     }
 

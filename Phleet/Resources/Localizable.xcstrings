@@ -1777,6 +1777,17 @@
         }
       }
     },
+    "a11y.schedules.oneTime" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-time scheduled run"
+          }
+        }
+      }
+    },
     "a11y.schedules.open" : {
       "comment" : "Spoken label for the link to the schedules.",
       "extractionState" : "manual",
@@ -6935,6 +6946,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Schedules are created and edited on the web dashboard."
+          }
+        }
+      }
+    },
+    "schedules.oneTime" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-time"
+          }
+        }
+      }
+    },
+    "schedules.recurring" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recurring"
           }
         }
       }
