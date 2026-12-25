@@ -50,6 +50,7 @@ enum AccessibilityIdentifier: String, CaseIterable {
     case scannerUnavailable = "scanner.unavailable"
     case scannerCancel = "scanner.cancel"
 
+    case activityOpen = "activity.open"
     case fleetStatus = "fleet.status"
     case fleetNoGates = "fleet.noGates"
     case fleetGate = "fleet.gate"

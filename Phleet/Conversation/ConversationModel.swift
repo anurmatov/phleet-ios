@@ -1228,6 +1228,15 @@ extension ConversationModel {
         hasOlderMatches = false
     }
 
+    func jumpToQuote(_ eventID: String) {
+        if displayedTranscript.containsSearchEvent(eventID) {
+            focusSearchEvent(eventID)
+        } else if machine.containsSearchEvent(eventID) {
+            detachedHistory = nil
+            focusSearchEvent(eventID)
+        }
+    }
+
     func jumpToLatest() {
         invalidateSearchRequest()
         detachedHistory = nil

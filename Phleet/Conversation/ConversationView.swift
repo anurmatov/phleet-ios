@@ -201,7 +201,12 @@ struct ConversationView: View {
                     .onChange(of: model.searchScrollRevision) { _, _ in
                         followsBottom = model.highlightedEventID == nil
                         if let eventID = model.highlightedEventID {
-                            proxy.scrollTo(TranscriptEventAnchor(eventID: eventID), anchor: .top)
+                            Task { @MainActor in
+                                // The target may have been inside a closed disclosure.
+                                await Task.yield()
+                                guard model.highlightedEventID == eventID else { return }
+                                proxy.scrollTo(TranscriptEventAnchor(eventID: eventID), anchor: .top)
+                            }
                         } else {
                             proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
                         }
@@ -243,7 +248,6 @@ struct ConversationView: View {
                         switch entry {
                         case .submission(let submissionId):
                             if let record = machine.record(submissionId) {
-                                let running = record.state.ownsProgressIndicator
                                 TranscriptEntryView(
                                     record: record,
                                     activity: machine.activity,
@@ -251,8 +255,7 @@ struct ConversationView: View {
                                     sendAgain: { Task { await model.sendAgain(after: submissionId) } },
                                     quoted: machine.quoted(for: record),
                                     agentName: model.agent.displayName,
-                                    turnStartedAt: running ? machine.turnStartedAt : nil,
-                                    trail: running ? machine.trail : [],
+                                    onOpenQuote: { model.jumpToQuote($0) },
                                     onReply: { message in
                                         model.startReply(to: message)
                                         composerFocused = true

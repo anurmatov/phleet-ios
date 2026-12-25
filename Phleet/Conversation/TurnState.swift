@@ -82,6 +82,24 @@ struct InterimMessage: Equatable, Sendable, Identifiable {
     var at: Date?
 }
 
+/// One retained step of this submission's turn, in conversation event order.
+enum ConversationActivityStep: Equatable, Sendable, Identifiable {
+    case tool(id: String, name: String, repetitions: Int)
+    case message(InterimMessage)
+
+    var id: String {
+        switch self {
+        case .tool(let id, _, _): return id
+        case .message(let message): return message.id
+        }
+    }
+
+    var count: Int {
+        if case .tool(_, _, let repetitions) = self { return repetitions }
+        return 1
+    }
+}
+
 /// What a reply points at, as it is shown: who wrote the earlier message and how it starts.
 struct QuotedMessage: Equatable, Sendable {
     enum Author: Equatable, Sendable {
@@ -144,8 +162,28 @@ struct SubmissionRecord: Equatable, Sendable, Identifiable {
     /// The `eventId` of the earlier message this one answers, when it answers one.
     var replyToEventId: String?
 
-    /// What the agent wrote mid-turn while answering this, in the order it arrived.
-    var interim: [InterimMessage] = []
+    var activitySteps: [ConversationActivityStep] = []
+    var activityStartedAt: Date?
+    var activityEndedAt: Date?
+
+    var interim: [InterimMessage] {
+        activitySteps.compactMap { if case .message(let said) = $0 { return said }; return nil }
+    }
+
+    var activityStepCount: Int { activitySteps.reduce(0) { $0 + $1.count } }
+
+    func activityIsExpanded(manual: Bool?, target: String?) -> Bool {
+        if let target, interim.contains(where: { $0.id == target }) { return true }
+        return manual ?? state.ownsProgressIndicator
+    }
+
+    mutating func recordTool(_ name: String, id: String) {
+        if case .tool(let first, let previous, let count)? = activitySteps.last, previous == name {
+            activitySteps[activitySteps.count - 1] = .tool(id: first, name: name, repetitions: count + 1)
+        } else {
+            activitySteps.append(.tool(id: id, name: name, repetitions: 1))
+        }
+    }
 }
 
 /// A line that is not a message: a notice, a rejection, or the history-unavailable separator.
@@ -489,6 +527,10 @@ struct TurnStateMachine: Equatable, Sendable {
                 toolName: payload.toolName
             )
             if payload.activity == .tool, let tool = payload.toolName, !tool.isEmpty {
+                if let id = event.identity.submissionId ?? hostSubmissionId,
+                   records[id]?.state.isTerminal == false {
+                    records[id]?.recordTool(tool, id: event.eventId)
+                }
                 trail.append(tool)
                 if trail.count > Self.maxTrail {
                     trail.removeFirst(trail.count - Self.maxTrail)
@@ -656,6 +698,7 @@ struct TurnStateMachine: Equatable, Sendable {
         }
         // A new turn has done nothing yet: a tool an earlier one started is not this one's.
         turnStartedAt = event.emittedDate
+        records[id]?.activityStartedAt = event.emittedDate
         trail = []
     }
 
@@ -680,13 +723,13 @@ struct TurnStateMachine: Equatable, Sendable {
             ignoredEventKinds.append(event.kind.rawValue)
             return
         }
-        records[id]?.interim.append(
-            InterimMessage(
+        records[id]?.activitySteps.append(
+            .message(InterimMessage(
                 id: event.eventId,
                 text: payload.text,
                 truncated: payload.truncated ?? false,
                 at: event.emittedDate
-            )
+            ))
         )
     }
 
@@ -733,6 +776,7 @@ struct TurnStateMachine: Equatable, Sendable {
             // submission are ignored rather than overwriting a resolved state.
             guard records[id]?.state.isTerminal == false else { continue }
             records[id]?.state = terminalState
+            records[id]?.activityEndedAt = event.emittedDate
             records[id]?.isAnsweredTogether = closure.isMergedGroup
             newlyClosed.insert(id)
         }
