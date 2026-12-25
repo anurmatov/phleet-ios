@@ -12,36 +12,8 @@ struct SchedulesView: View {
     let fleet: ControlPlaneModel
 
     var body: some View {
-        List {
-            if case .failed(let failure) = model.load {
-                Section {
-                    FleetStatusRow(symbolName: failure.symbolName, messageKey: failure.messageKey)
-                }
-            }
-
-            Section {
-                if model.schedules.isEmpty {
-                    if model.load == .loading || model.load == .idle {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                    } else {
-                        Text("schedules.empty")
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier(AccessibilityIdentifier.schedulesEmpty.identifier)
-                    }
-                } else {
-                    ForEach(model.schedules) { schedule in
-                        NavigationLink(value: ScheduleRoute(id: schedule.id)) {
-                            ScheduleRow(schedule: schedule)
-                        }
-                        .accessibilityIdentifier(AccessibilityIdentifier.schedulesSchedule.identifier)
-                        .accessibilityLabel(ScheduleRow.spokenLabel(for: schedule))
-                    }
-                }
-            } footer: {
-                Text("schedules.help")
-            }
+        TimelineView(.explicit(fleet.runScheduleDates)) { _ in
+            scheduleList
         }
         .navigationTitle(Text("schedules.title"))
         .navigationBarTitleDisplayMode(.inline)
@@ -50,9 +22,73 @@ struct SchedulesView: View {
         }
         .refreshable {
             await model.refresh()
+            await fleet.refresh()
         }
         .task {
             await model.refresh()
+        }
+    }
+
+    private var scheduleList: some View {
+        let oneTimeRuns = fleet.oneTimeRuns
+        return List {
+            if case .failed(let failure) = model.load {
+                Section {
+                    FleetStatusRow(symbolName: failure.symbolName, messageKey: failure.messageKey)
+                }
+            }
+
+            if !oneTimeRuns.isEmpty {
+                Section("schedules.oneTime") {
+                    ForEach(oneTimeRuns, id: \.identity) { run in
+                        let title = run.trimmedTitle ?? run.workflowId
+                        let fireTime = run.executionTime?.formatted(date: .abbreviated, time: .shortened)
+                        // The Runs stack already registers this destination and its actions.
+                        NavigationLink(value: run) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: title)
+                                    .font(.body)
+                                Text(verbatim: run.workflowType)
+                                    .foregroundStyle(.secondary)
+                                if let fireTime {
+                                    Text(verbatim: fireTime)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .font(.footnote)
+                        }
+                        .accessibilityIdentifier(AccessibilityIdentifier.schedulesOneTime.identifier)
+                        .accessibilityLabel(([AccessibilityIdentifier.schedulesOneTime.localizedLabel,
+                                              title, run.workflowType] + [fireTime].compactMap { $0 })
+                            .joined(separator: ". "))
+                    }
+                }
+            }
+
+            if !model.schedules.isEmpty {
+                Section {
+                    ForEach(model.schedules) { schedule in
+                        NavigationLink(value: ScheduleRoute(id: schedule.id)) {
+                            ScheduleRow(schedule: schedule)
+                        }
+                        .accessibilityIdentifier(AccessibilityIdentifier.schedulesSchedule.identifier)
+                        .accessibilityLabel(ScheduleRow.spokenLabel(for: schedule))
+                    }
+                } header: {
+                    Text("schedules.recurring")
+                } footer: {
+                    Text("schedules.help")
+                }
+            } else if model.load == .idle || model.load == .loading
+                        || (oneTimeRuns.isEmpty && fleet.status == .loading) {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+            } else if oneTimeRuns.isEmpty, model.load == .loaded {
+                Text("schedules.empty")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier(AccessibilityIdentifier.schedulesEmpty.identifier)
+            }
         }
     }
 }

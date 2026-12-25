@@ -316,6 +316,37 @@ final class RunsModelTests: XCTestCase {
 
     // MARK: - Running runs come from the fleet
 
+    func testScheduledRunsMoveToRunningAtExecutionWithoutARefresh() async {
+        let api = FakeControlAPI()
+        var now = Date(timeIntervalSince1970: 1_000)
+        let soon = now.addingTimeInterval(60)
+        let later = now.addingTimeInterval(120)
+        let start = now.addingTimeInterval(-120)
+        api.workflowsResult = .success([
+            WorkflowRun(workflowId: "later", runId: "run-1", workflowType: "Example", namespace: "fleet",
+                        startTime: start, executionTime: later),
+            WorkflowRun(workflowId: "soon", runId: "run-2", workflowType: "Example", namespace: "fleet",
+                        startTime: start, executionTime: soon),
+            WorkflowRun(workflowId: "active", runId: "run-3", workflowType: "Example", namespace: "fleet",
+                        startTime: start.addingTimeInterval(-60)),
+        ])
+        let fleet = ControlPlaneModel(api: api, stream: FakeControlLiveStream(), connection: .fixture, now: { now })
+        await fleet.refresh()
+
+        XCTAssertEqual(fleet.runningRuns.map(\.workflowId), ["active"])
+        XCTAssertEqual(fleet.oneTimeRuns.map(\.workflowId), ["soon", "later"])
+        XCTAssertEqual(fleet.runScheduleDates, [now, soon, later])
+
+        now = soon
+        XCTAssertEqual(fleet.runningRuns.map(\.workflowId), ["active", "soon"])
+        XCTAssertEqual(fleet.oneTimeRuns.map(\.workflowId), ["later"])
+        XCTAssertEqual(fleet.runScheduleDates, [soon, later])
+
+        now = later.addingTimeInterval(1)
+        XCTAssertTrue(fleet.oneTimeRuns.isEmpty)
+        XCTAssertEqual(Set(fleet.runningRuns.map(\.workflowId)), ["active", "soon", "later"])
+    }
+
     func testRunningRunsAreListedOldestFirst() async throws {
         let api = FakeControlAPI()
         api.workflowsResult = .success(try ControlFixture.runs())

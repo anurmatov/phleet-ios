@@ -112,6 +112,44 @@ final class ControlModelDecodingTests: XCTestCase {
         XCTAssertTrue(run.isRunning)
     }
 
+    func testExecutionTimeDecodesLeniently() throws {
+        let json = """
+        {"workflowId":"delayed","runId":"run-1","workflowType":"Example","namespace":"fleet",
+         "status":"Running","startTime":"2026-12-14T09:00:00Z"SUFFIX}
+        """
+        func decode(_ suffix: String) throws -> WorkflowRun {
+            try JSONDecoder().decode(
+                WorkflowRun.self, from: Data(json.replacingOccurrences(of: "SUFFIX", with: suffix).utf8)
+            )
+        }
+
+        let dated = try decode(",\"executionTime\":\"2026-12-14T10:00:00.1234567Z\"")
+        let executionTime = try XCTUnwrap(dated.executionTime)
+        let whole = try XCTUnwrap(ControlTimestamp.parse("2026-12-14T10:00:00Z"))
+        XCTAssertEqual(executionTime.timeIntervalSince(whole), 0.1234567, accuracy: 0.000001)
+        for suffix in ["", ",\"executionTime\":null", ",\"executionTime\":42", ",\"executionTime\":\"invalid\""] {
+            XCTAssertNil(try decode(suffix).executionTime)
+        }
+    }
+
+    func testOnlyAStillFutureDelayedRunningRunIsScheduled() {
+        let now = Date(timeIntervalSince1970: 200)
+        let earlier = now.addingTimeInterval(-60)
+        let later = now.addingTimeInterval(60)
+        func run(_ start: Date?, _ execution: Date?, status: String = "Running") -> WorkflowRun {
+            WorkflowRun(workflowId: "delayed", runId: "run-1", workflowType: "Example", namespace: "fleet",
+                        status: status, startTime: start, executionTime: execution)
+        }
+
+        XCTAssertTrue(run(earlier, later).isScheduled(at: now))
+        XCTAssertFalse(run(later, later).isScheduled(at: now))
+        XCTAssertFalse(run(earlier, now).isScheduled(at: now))
+        XCTAssertFalse(run(earlier, now.addingTimeInterval(-1)).isScheduled(at: now))
+        XCTAssertFalse(run(earlier, nil).isScheduled(at: now))
+        XCTAssertFalse(run(nil, later).isScheduled(at: now))
+        XCTAssertFalse(run(earlier, later, status: "Completed").isScheduled(at: now))
+    }
+
     func testARunTitleDecodesLenientlyAcrossPresentNullAbsentWhitespaceAndMalformed() throws {
         let runs = try ControlFixture.runs()
         let titled = try XCTUnwrap(runs.first { $0.workflowId == "pr-synthetic-42" })

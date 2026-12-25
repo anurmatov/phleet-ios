@@ -139,6 +139,7 @@ enum AccessibilityIdentifier: String, CaseIterable {
 
     case schedulesOpen = "schedules.open"
     case schedulesEmpty = "schedules.empty"
+    case schedulesOneTime = "schedules.oneTime"
     case schedulesSchedule = "schedules.schedule"
     case scheduleGone = "schedule.gone"
     case scheduleState = "schedule.state"

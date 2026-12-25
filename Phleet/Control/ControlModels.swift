@@ -189,6 +189,7 @@ struct WorkflowRun: Hashable, Sendable {
     let namespace: String
     let status: String
     let startTime: Date?
+    let executionTime: Date?
     let closeTime: Date?
     let issueNumber: Int?
     let prNumber: Int?
@@ -216,6 +217,12 @@ struct WorkflowRun: Hashable, Sendable {
     static let runningStatus = "Running"
 
     var isRunning: Bool { status == Self.runningStatus }
+
+    /// A delayed run is listed as Running by Temporal before its first execution.
+    func isScheduled(at now: Date) -> Bool {
+        guard isRunning, let startTime, let executionTime else { return false }
+        return executionTime > startTime && executionTime > now
+    }
 
     /// One run, however many lists it appears in.
     var identity: String { namespace + "\u{1F}" + workflowId + "\u{1F}" + runId }
@@ -247,6 +254,7 @@ struct WorkflowRun: Hashable, Sendable {
         namespace: String,
         status: String = WorkflowRun.runningStatus,
         startTime: Date? = nil,
+        executionTime: Date? = nil,
         closeTime: Date? = nil,
         issueNumber: Int? = nil,
         prNumber: Int? = nil,
@@ -264,6 +272,7 @@ struct WorkflowRun: Hashable, Sendable {
         self.namespace = namespace
         self.status = status
         self.startTime = startTime
+        self.executionTime = executionTime
         self.closeTime = closeTime
         self.issueNumber = issueNumber
         self.prNumber = prNumber
@@ -280,7 +289,7 @@ struct WorkflowRun: Hashable, Sendable {
 extension WorkflowRun: Decodable {
 
     private enum CodingKeys: String, CodingKey {
-        case workflowId, runId, workflowType, namespace, status, startTime, closeTime
+        case workflowId, runId, workflowType, namespace, status, startTime, executionTime, closeTime
         case issueNumber, prNumber, repo, phase, gateRef
         case parentWorkflowId, parentRunId, waiterWorkflowId, title
     }
@@ -294,6 +303,8 @@ extension WorkflowRun: Decodable {
             namespace: try container.decode(String.self, forKey: .namespace),
             status: try container.decode(String.self, forKey: .status),
             startTime: container.lenient(String.self, .startTime)
+                .flatMap(ControlTimestamp.parse),
+            executionTime: container.lenient(String.self, .executionTime)
                 .flatMap(ControlTimestamp.parse),
             closeTime: container.lenient(String.self, .closeTime)
                 .flatMap(ControlTimestamp.parse),
