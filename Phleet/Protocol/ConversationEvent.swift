@@ -195,7 +195,8 @@ extension EventPayload {
                 TurnRecoveredAnswerPayload(
                     text: EventPayload.string(container, "text") ?? "",
                     truncated: EventPayload.bool(container, "truncated"),
-                    attachments: EventPayload.attachments(container, "attachments")
+                    attachments: EventPayload.attachments(container, "attachments"),
+                    proactive: EventPayload.bool(container, "proactive") ?? false
                 )
             )
 

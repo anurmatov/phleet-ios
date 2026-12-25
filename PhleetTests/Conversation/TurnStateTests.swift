@@ -59,6 +59,51 @@ final class TurnStateTests: XCTestCase {
         XCTAssertFalse(state.apply(event), "the same eventId must be applied once")
     }
 
+    // MARK: - Agent text outside a turn
+
+    private func outsideATurn(seq: Int, text: String, proactive: Bool) -> ConversationEvent {
+        ConversationEvent(
+            eventId: "outside-\(seq)",
+            seq: seq,
+            kind: .turnRecoveredAnswer,
+            // The server names no submission on it, and writes that as an empty id.
+            identity: TestEvent.identity(submissionId: ""),
+            payload: .turnRecoveredAnswer(
+                TurnRecoveredAnswerPayload(text: text, truncated: nil, proactive: proactive)
+            )
+        )
+    }
+
+    private func repliesOutsideTurns(_ state: TurnStateMachine) -> [AgentReply] {
+        state.entries.compactMap { entry in
+            if case .recoveredAnswer(let reply) = entry { return reply }
+            return nil
+        }
+    }
+
+    func testAMessageTheAgentSentFirstIsUnlabelledAndLeavesTheTurnToItsOwnFinal() {
+        var state = machine([
+            TestEvent.started("s1", seq: 1),
+            outsideATurn(seq: 2, text: "by the way", proactive: true)
+        ])
+
+        XCTAssertEqual(repliesOutsideTurns(state).map(\.text), ["by the way"])
+        XCTAssertEqual(repliesOutsideTurns(state).map(\.isRecovered), [false])
+        XCTAssertEqual(state.record("s1")?.state, .working)
+        XCTAssertNil(state.record("s1")?.reply)
+
+        state.apply(TestEvent.final("s1", seq: 3, text: "done", merged: ["s1"]))
+
+        XCTAssertFalse(state.record("s1")?.state.isUnresolved == true)
+        XCTAssertEqual(state.record("s1")?.reply?.text, "done")
+        XCTAssertEqual(repliesOutsideTurns(state).count, 1)
+    }
+
+    func testAnAnswerFromAnEarlierTurnKeepsItsLabel() {
+        let state = machine([outsideATurn(seq: 1, text: "from before", proactive: false)])
+        XCTAssertEqual(repliesOutsideTurns(state).map(\.isRecovered), [true])
+    }
+
     // MARK: - Dispositions
 
     func testQueuedRendersWaitingAndNotTyping() {

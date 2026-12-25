@@ -120,6 +120,29 @@ final class EventDecodingTests: XCTestCase {
         }
     }
 
+    func testOnlyATrueProactiveMarksAMessageTheAgentSentFirst() throws {
+        let cases = [
+            ("", false),
+            (",\"proactive\":true", true),
+            (",\"proactive\":false", false),
+            (",\"proactive\":null", false),
+            (",\"proactive\":\"yes\"", false)
+        ]
+        for (suffix, expected) in cases {
+            let json = """
+            {"protocol":"\(ProtocolVersion.current)","eventId":"e","seq":41,"kind":"turn.recovered_answer",
+             "identity":{"conversationId":"c-1","submissionId":""},
+             "payload":{"text":"by the way"\(suffix)}}
+            """
+            guard case .turnRecoveredAnswer(let payload) =
+                try ConversationEvent.decode(from: Data(json.utf8)).payload else {
+                return XCTFail("Expected a recovered answer")
+            }
+            XCTAssertEqual(payload.text, "by the way")
+            XCTAssertEqual(payload.proactive, expected, suffix)
+        }
+    }
+
     func testReplayGapCarriesANullSeq() throws {
         let events = try ProtocolFixture.events("all-kinds")
         let gap = try XCTUnwrap(events.first { $0.kind == .conversationReplayGap })
