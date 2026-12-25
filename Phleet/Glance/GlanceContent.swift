@@ -23,7 +23,7 @@ struct GlanceContent: Equatable, Sendable {
     /// Agents that are down or late, most urgent first.
     let needingAttention: [String]
     let agentCount: Int
-    let controlAvailable: Bool
+    let gatesAvailable: Bool
     let unread: QuickActions.UnreadMessages?
 
     static let signedOut = GlanceContent(
@@ -51,7 +51,7 @@ struct GlanceContent: Equatable, Sendable {
         firstWaiting: String?,
         needingAttention: [String],
         agentCount: Int,
-        controlAvailable: Bool = true,
+        gatesAvailable: Bool = true,
         unread: QuickActions.UnreadMessages? = nil
     ) {
         self.state = state
@@ -59,7 +59,7 @@ struct GlanceContent: Equatable, Sendable {
         self.firstWaiting = firstWaiting
         self.needingAttention = needingAttention
         self.agentCount = agentCount
-        self.controlAvailable = controlAvailable
+        self.gatesAvailable = gatesAvailable
         self.unread = unread
     }
 
@@ -70,7 +70,7 @@ struct GlanceContent: Equatable, Sendable {
             firstWaiting: summary.waiting.first,
             needingAttention: summary.needingAttention,
             agentCount: summary.agentCount,
-            controlAvailable: summary.controlAvailable,
+            gatesAvailable: summary.gatesAvailable,
             unread: summary.unread
         )
     }
@@ -82,7 +82,7 @@ struct GlanceContent: Equatable, Sendable {
     }
 
     var attentionCount: Int { waitingCount + (unread?.count ?? 0) }
-    var hasPartialCount: Bool { unread?.isPartial == true }
+    var hasPartialCount: Bool { !gatesAvailable || unread?.isPartial == true }
 
     var attentionNumber: String {
         if attentionCount == 0 && hasPartialCount { return "—" }
@@ -115,7 +115,7 @@ struct GlanceContent: Equatable, Sendable {
         case .unreachable:
             return String(localized: "glance.unreachable", bundle: .main)
         case .current:
-            guard controlAvailable else {
+            guard gatesAvailable else {
                 return String(localized: "glance.controlUnavailable", bundle: .main)
             }
             return waitingCount == 0
@@ -144,7 +144,7 @@ struct GlanceContent: Equatable, Sendable {
             }
             return String(localized: "glance.unreadAtLeast \(unread.count.formatted())", bundle: .main)
         }
-        if unread.count == 0 && controlAvailable { return nil }
+        if unread.count == 0 && gatesAvailable { return nil }
         return String(localized: "glance.unread \(unread.count.formatted())", bundle: .main)
     }
 
@@ -166,7 +166,7 @@ struct GlanceContent: Equatable, Sendable {
             return waitingLine
         case .current:
             var parts: [String] = []
-            if controlAvailable {
+            if gatesAvailable {
                 if waitingCount > 0 {
                     parts.append(waitingCount.formatted() + " " + waitingLine)
                 } else if unreadLine == nil {
@@ -174,13 +174,13 @@ struct GlanceContent: Equatable, Sendable {
                 }
             }
             if let unreadLine { parts.append(unreadLine) }
-            if parts.isEmpty { parts.append(waitingLine) }
             if !needingAttention.isEmpty {
                 parts.append(
                     String(needingAttention.count) + " "
                         + String(localized: "glance.down", bundle: .main)
                 )
             }
+            if !gatesAvailable { parts.append(waitingLine) }
             return parts.joined(separator: " · ")
         }
     }

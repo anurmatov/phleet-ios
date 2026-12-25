@@ -40,7 +40,7 @@ struct QuickActions {
         /// Agents that are down or late.
         let needingAttention: [String]
         let agentCount: Int
-        var controlAvailable = true
+        var gatesAvailable = true
         var unread: UnreadMessages?
     }
 
@@ -128,30 +128,32 @@ struct QuickActions {
     func fleetSummary(includeUnread: Bool = false) async throws -> FleetSummary {
         let session = try await signIn()
         let unread = includeUnread ? (try? await unreadMessages(in: session)) : nil
+        var agents: [FleetAgent]?
+        var gates: [PendingGate]?
         do {
             let registry = try await controlAPI.signalRegistry(session.connection)
-            let agents = try await controlAPI.agents(session.connection)
+            agents = try await controlAPI.agents(session.connection)
             let runs = try await controlAPI.workflows(session.connection)
-
-            let gates = PendingGates.derive(runs: runs, registry: registry)
-            return FleetSummary(
-                waiting: gates.map { $0.heading + " — " + RunSubject.text(for: $0.run) },
-                needingAttention: agents
-                    .filter { $0.health.needsAttention }
-                    .sorted(by: FleetAgent.glanceOrder)
-                    .map(\.title),
-                agentCount: agents.count,
-                unread: unread
-            )
+            gates = PendingGates.derive(runs: runs, registry: registry)
         } catch {
-            if let unread {
-                // A member's token can read Comms without permission to read the control plane.
-                return FleetSummary(waiting: [], needingAttention: [], agentCount: 0,
-                                    controlAvailable: false, unread: unread)
+            // A widget can show the sources it successfully read. Shortcuts still require
+            // the full control summary, and a widget with no successful read stays unavailable.
+            if !includeUnread || (agents == nil && unread == nil) {
+                if case ControlAPIError.unauthorized = error { throw Failure.signedOut }
+                throw Failure.unreachable
             }
-            if case ControlAPIError.unauthorized = error { throw Failure.signedOut }
-            throw Failure.unreachable
         }
+
+        return FleetSummary(
+            waiting: (gates ?? []).map { $0.heading + " — " + RunSubject.text(for: $0.run) },
+            needingAttention: (agents ?? [])
+                .filter { $0.health.needsAttention }
+                .sorted(by: FleetAgent.glanceOrder)
+                .map(\.title),
+            agentCount: agents?.count ?? 0,
+            gatesAvailable: gates != nil,
+            unread: includeUnread ? (unread ?? UnreadMessages(isPartial: true)) : nil
+        )
     }
 
     /// Conversation heads include progress and user messages, so their sequence deltas aren't

@@ -5515,7 +5515,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fleet status unavailable"
+            "value" : "Gate status unavailable"
           }
         }
       }

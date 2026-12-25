@@ -133,9 +133,9 @@ final class GlanceContentTests: XCTestCase {
         let content = await GlanceContent.load(using: actions(control, chat: chat, seen: ["Builder": 4]))
 
         XCTAssertEqual(content.state, .current)
-        XCTAssertFalse(content.controlAvailable)
+        XCTAssertFalse(content.gatesAvailable)
         XCTAssertEqual(content.attentionCount, 2)
-        XCTAssertEqual(content.summaryLine, "2 unread DMs")
+        XCTAssertEqual(content.summaryLine, "2 unread DMs · Gate status unavailable")
         XCTAssertEqual(content.latestSenderLine, "Latest from Builder")
         XCTAssertNil(content.agentsLine)
         XCTAssertEqual(chat.catchUpCursors, [4])
@@ -143,20 +143,68 @@ final class GlanceContentTests: XCTestCase {
 
         let read = await GlanceContent.load(using: actions(control, chat: chat, seen: ["Builder": 9]))
         XCTAssertEqual(read.attentionCount, 0)
-        XCTAssertEqual(read.summaryLine, "0 unread DMs")
+        XCTAssertEqual(read.summaryLine, "0 unread DMs · Gate status unavailable")
         XCTAssertEqual(chat.catchUpCursors, [4], "an already seen thread needs no replay")
+    }
+
+    func testFailedConversationListDoesNotShowAnAllClear() async {
+        let chat = FakeFleetAPI()
+        chat.conversationsResults = [.failure(FleetAPIError.transport("timeout"))]
+
+        await assertUnknownUnreadCount(chat)
+    }
+
+    func testFailedChatSessionDoesNotShowAnAllClear() async {
+        let chat = FakeFleetAPI()
+        chat.conversationsResults = [.success(ConversationListResponse(conversations: [
+            ConversationSummary(conversationId: "thread", agent: "Planner", externalRef: "main", nextSeq: 2)
+        ]))]
+        chat.sessionResults = [.failure(FleetAPIError.transport("timeout"))]
+
+        await assertUnknownUnreadCount(chat)
+        XCTAssertTrue(chat.calls.contains(.session))
+    }
+
+    private func assertUnknownUnreadCount(_ chat: FakeFleetAPI) async {
+        let content = await GlanceContent.load(using: actions(FakeControlAPI(), chat: chat))
+
+        XCTAssertEqual(content.state, .current)
+        XCTAssertTrue(content.gatesAvailable)
+        XCTAssertEqual(content.waitingCount, 0)
+        XCTAssertEqual(content.attentionNumber, "—")
+        XCTAssertEqual(content.summaryLine, "Unread DMs unavailable")
+    }
+
+    func testWorkflowTimeoutPreservesDownAgentsWithNoUnreadMessages() async throws {
+        let control = FakeControlAPI()
+        let agents = try ControlFixture.agents()
+        control.agentsResult = .success(agents)
+        control.workflowsResult = .failure(ControlAPIError.transport("timeout"))
+
+        let content = await GlanceContent.load(using: actions(control))
+
+        let down = agents.filter { $0.health.needsAttention }.sorted(by: FleetAgent.glanceOrder).map(\.title)
+        XCTAssertFalse(down.isEmpty)
+        XCTAssertEqual(content.state, .current)
+        XCTAssertFalse(content.gatesAvailable)
+        XCTAssertEqual(content.unread?.count, 0)
+        XCTAssertEqual(content.needingAttention, down)
+        XCTAssertTrue(content.needsAttention)
+        XCTAssertEqual(content.attentionNumber, "—")
+        XCTAssertTrue(content.summaryLine.contains("Gate status unavailable"))
+        XCTAssertTrue(content.summaryLine.contains("\(down.count) "))
     }
 
     func testIncompleteReplayShowsALowerBoundNotAnExactZero() {
         let partial = GlanceContent(summary: .init(
-            waiting: [], needingAttention: [], agentCount: 0, controlAvailable: false,
+            waiting: [], needingAttention: [], agentCount: 0, gatesAvailable: false,
             unread: .init(count: 3, isPartial: true)
         ))
         XCTAssertEqual(partial.attentionNumber, "3+")
         XCTAssertEqual(partial.unreadLine, "3+ unread DMs")
 
         let unknown = GlanceContent(summary: .init(
-            waiting: [], needingAttention: [], agentCount: 0, controlAvailable: false,
+            waiting: [], needingAttention: [], agentCount: 0, gatesAvailable: false,
             unread: .init(isPartial: true)
         ))
         XCTAssertFalse(unknown.summaryLine.contains("0"))
