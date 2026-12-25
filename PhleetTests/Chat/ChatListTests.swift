@@ -13,6 +13,7 @@ final class ChatListTests: XCTestCase {
         chat: FakeFleetAPI,
         preferences: PreferenceStore = InMemoryPreferenceStore(),
         agents: [ChatAgent]? = nil,
+        onSeenPositionsChanged: @escaping ([String: Int]) -> Void = { _ in },
         stream: FakeConversationStream = FakeConversationStream()
     ) -> ChatModel {
         let control = FakeControlAPI()
@@ -28,7 +29,8 @@ final class ChatListTests: XCTestCase {
             connection: .unsignedFixture,
             chatAPI: chat,
             tokens: tokens,
-            preferences: preferences
+            preferences: preferences,
+            onSeenPositionsChanged: onSeenPositionsChanged
         ) { agent, limits in
             ConversationModel(
                 api: chat,
@@ -180,13 +182,15 @@ final class ChatListTests: XCTestCase {
         let chat = threads([
             ConversationSummary(conversationId: "c-1", agent: "builder", externalRef: "main", nextSeq: 42)
         ])
-        let first = makeModel(chat: chat, preferences: preferences)
+        var seenUpdates: [[String: Int]] = []
+        let first = makeModel(chat: chat, preferences: preferences, onSeenPositionsChanged: { seenUpdates.append($0) })
         first.markSeen(builder, position: 41)
         first.markSeen(builder, position: 12)
 
         let second = makeModel(chat: chat, preferences: preferences)
         await second.load()
 
+        XCTAssertEqual(seenUpdates, [["builder": 41]])
         XCTAssertEqual(second.seenPositions, ["builder": 41])
         XCTAssertFalse(second.hasNewActivity(builder))
     }

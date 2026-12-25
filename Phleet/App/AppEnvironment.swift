@@ -83,6 +83,7 @@ final class AppEnvironment {
     let preferences: PreferenceStore
     /// Nudges the widget when what it shows is known to have changed.
     let glance: GlanceRefresher
+    let widgetPreferences: WidgetPreferences
 
     /// Set only under the scripted backend, where it stands in for the camera. `nil` in a real
     /// launch, where the scan button opens the scanner.
@@ -134,6 +135,7 @@ final class AppEnvironment {
         self.glance = glance ?? (double == nil ? WidgetGlanceRefresher() : NoGlanceRefresher())
         let preferenceStore = preferences ?? double?.preferences ?? UserDefaultsPreferenceStore()
         self.preferences = preferenceStore
+        self.widgetPreferences = double == nil && preferences == nil ? .shared : .init(defaults: nil)
         self.ownerConfirmation = OwnerConfirmation(
             check: ownerCheck ?? double?.ownerCheck ?? SystemOwnerCheck(),
             preferences: preferenceStore
@@ -291,12 +293,20 @@ final class AppEnvironment {
                 )
         }
         let clientInstanceId = credential.clientInstanceId
+        widgetPreferences.saveSeenPositions(
+            preferences.integers(forKey: PreferenceKey.seenThreadPositions), for: clientInstanceId
+        )
         chat = ChatModel(
             api: api,
             connection: connection,
             chatAPI: chatAPI,
             tokens: tokens,
-            preferences: preferences
+            preferences: preferences,
+            onSeenPositionsChanged: { [weak self] positions in
+                guard let self, self.sessionGeneration == generation else { return }
+                self.widgetPreferences.saveSeenPositions(positions, for: clientInstanceId)
+                self.glance.refreshFleet()
+            }
         ) { agent, limits in
             ConversationModel(
                 api: chatAPI,
@@ -419,6 +429,9 @@ final class AppEnvironment {
         // belongs to the sign-in that read it.
         pushSystem.setBadgeCount(0)
         preferences.remove(forKey: PreferenceKey.seenThreadPositions)
+        if let clientInstanceId = credential?.clientInstanceId {
+            widgetPreferences.saveSeenPositions([:], for: clientInstanceId)
+        }
         pushNotifications = nil
         signedInAPI = nil
         signedInLogStream = nil

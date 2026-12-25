@@ -13,12 +13,8 @@ struct FleetEntry: TimelineEntry {
 /// a shortcut does: one token minted for the read and kept nowhere. It never writes anything —
 /// not to the server, and not to the credential.
 ///
-/// Each reading asks to be replaced after a quarter of an hour. The system decides when it
-/// really is, so what is on the widget says when it was read.
+/// Each reading requests the saved refresh cadence. WidgetKit decides when it runs.
 struct FleetProvider: TimelineProvider {
-
-    /// How long a reading is offered for before another is asked for.
-    static let refreshSeconds: TimeInterval = 15 * 60
 
     func placeholder(in context: Context) -> FleetEntry {
         FleetEntry(date: Date(), content: .example)
@@ -32,19 +28,26 @@ struct FleetProvider: TimelineProvider {
             return
         }
         Task {
-            let content = await GlanceContent.load(using: QuickActions.live())
+            let content = await Self.readContent()
             completion(FleetEntry(date: Date(), content: content))
         }
     }
 
+    private static func readContent() async -> GlanceContent {
+        await GlanceContent.load(using: QuickActions.live(
+            readSeenPositions: { WidgetPreferences.shared.seenPositions(for: $0) }
+        ))
+    }
+
     func getTimeline(in context: Context, completion: @escaping (Timeline<FleetEntry>) -> Void) {
         Task {
-            let content = await GlanceContent.load(using: QuickActions.live())
+            let content = await Self.readContent()
             let now = Date()
+            let cadence = WidgetPreferences.shared.cadence
             completion(
                 Timeline(
                     entries: [FleetEntry(date: now, content: content)],
-                    policy: .after(now.addingTimeInterval(Self.refreshSeconds))
+                    policy: .after(now.addingTimeInterval(cadence.seconds))
                 )
             )
         }

@@ -6,6 +6,10 @@ struct WidgetGlanceRefresher: GlanceRefresher {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
+    func refreshFleet() {
+        WidgetCenter.shared.reloadTimelines(ofKind: "FleetWidget")
+    }
+
     func refreshAgentCards() {
         WidgetCenter.shared.reloadTimelines(ofKind: AgentCardContent.widgetKind)
     }

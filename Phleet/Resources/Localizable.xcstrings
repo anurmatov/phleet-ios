@@ -402,6 +402,17 @@
         }
       }
     },
+    "a11y.connection.widgetRefresh" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Widget refresh"
+          }
+        }
+      }
+    },
     "a11y.conversation.agentInfo" : {
       "comment" : "Spoken label for the button that opens the agent's own screen.",
       "extractionState" : "manual",
@@ -3299,6 +3310,61 @@
         }
       }
     },
+    "connection.widgetRefresh" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Widget refresh"
+          }
+        }
+      }
+    },
+    "connection.widgetRefresh.fifteen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "15 min"
+          }
+        }
+      }
+    },
+    "connection.widgetRefresh.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS limits background refreshes, often to every 15–30 minutes or longer. Opening the app requests a refresh right away."
+          }
+        }
+      }
+    },
+    "connection.widgetRefresh.hour" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 hour"
+          }
+        }
+      }
+    },
+    "connection.widgetRefresh.thirty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 min"
+          }
+        }
+      }
+    },
     "conversation.history.loadOlder" : {
       "localizations" : {
         "en" : {
@@ -5432,6 +5498,28 @@
         }
       }
     },
+    "glance.attention %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ to review"
+          }
+        }
+      }
+    },
+    "glance.controlUnavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fleet status unavailable"
+          }
+        }
+      }
+    },
     "glance.down" : {
       "comment" : "Widget: follows the number of agents that are down, in the one-line form.",
       "extractionState" : "manual",
@@ -5440,6 +5528,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "down"
+          }
+        }
+      }
+    },
+    "glance.latestSender %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latest from %@"
           }
         }
       }
@@ -5480,6 +5579,50 @@
         }
       }
     },
+    "glance.unread %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ unread DMs"
+          }
+        }
+      }
+    },
+    "glance.unreadAtLeast %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@+ unread DMs"
+          }
+        }
+      }
+    },
+    "glance.unreadSender %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unread from %@"
+          }
+        }
+      }
+    },
+    "glance.unreadUnavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unread DMs unavailable"
+          }
+        }
+      }
+    },
     "glance.waiting" : {
       "comment" : "Widget: follows the number of runs waiting for a person.",
       "extractionState" : "manual",
@@ -5499,7 +5642,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "How many runs are waiting for you, and which agents are down."
+            "value" : "Waiting approvals, unread direct messages, and agents that need attention."
           }
         }
       }

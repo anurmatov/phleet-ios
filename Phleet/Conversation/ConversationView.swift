@@ -98,7 +98,7 @@ struct ConversationView: View {
             announce(upTo: newValue)
         }
         .onChange(of: model.lastAppliedSeq, initial: true) { _, position in
-            onSeen?(position)
+            if scenePhase == .active { onSeen?(position) }
         }
         .onChange(of: pickedItems) { _, items in
             addPicked(items)
@@ -113,7 +113,9 @@ struct ConversationView: View {
             // One coalesced write on the way out, so a cursor is not left behind by a session
             // that ended between windows.
             if newPhase == .background { model.speechAudio.cancel() }
-            if newPhase != .active {
+            if newPhase == .active {
+                onSeen?(model.lastAppliedSeq)
+            } else {
                 Task { await model.advanceCursor(force: true) }
             }
         }

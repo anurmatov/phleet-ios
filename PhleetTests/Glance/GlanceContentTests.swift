@@ -5,12 +5,18 @@ import XCTest
 /// widget only draws it.
 final class GlanceContentTests: XCTestCase {
 
-    private func actions(_ control: FakeControlAPI, signedIn: Bool = true) -> QuickActions {
+    private func actions(
+        _ control: FakeControlAPI,
+        chat: FakeFleetAPI = FakeFleetAPI(),
+        signedIn: Bool = true,
+        seen: [String: Int] = [:]
+    ) -> QuickActions {
         QuickActions(
             credentialStore: InMemoryCredentialStore(credential: signedIn ? .fixture : nil),
             controlAPI: control,
-            makeChatAPI: { _ in FakeFleetAPI() },
-            newIdentifier: { "id" }
+            makeChatAPI: { _ in chat },
+            newIdentifier: { "id" },
+            readSeenPositions: { _ in seen }
         )
     }
 
@@ -49,7 +55,9 @@ final class GlanceContentTests: XCTestCase {
         let control = FakeControlAPI()
         control.agentsResult = .failure(ControlAPIError.transport("offline"))
 
-        let content = await GlanceContent.load(using: actions(control))
+        let chat = FakeFleetAPI()
+        chat.conversationsResults = [.failure(FleetAPIError.transport("offline"))]
+        let content = await GlanceContent.load(using: actions(control, chat: chat))
 
         XCTAssertEqual(content, .unreachable)
         XCTAssertNotEqual(content.waitingLine, GlanceContent(summary: quiet).waitingLine)
@@ -86,6 +94,72 @@ final class GlanceContentTests: XCTestCase {
         XCTAssertTrue(content.summaryLine.contains(" · 1 "))
         XCTAssertEqual(content.firstWaiting, "Merge approval — example/project · PR #42")
         XCTAssertTrue(content.agentsLine?.hasSuffix("Planner") == true)
+    }
+
+    func testGatesAndUnreadDMsAddUpButAgentsAreSeparate() {
+        let content = GlanceContent(summary: QuickActions.FleetSummary(
+            waiting: ["Approval"], needingAttention: ["Planner"], agentCount: 3,
+            unread: .init(count: 2, latestSender: "Builder")
+        ))
+
+        XCTAssertEqual(content.attentionCount, 3)
+        XCTAssertEqual(content.unreadLine, "2 unread DMs")
+        XCTAssertEqual(content.latestSenderLine, "Latest from Builder")
+        XCTAssertTrue(content.summaryLine.hasPrefix("1 "))
+        XCTAssertTrue(content.summaryLine.contains(" · 2 unread DMs · 1 "))
+    }
+
+    func testARestrictedMemberStillSeesUnreadAgentAnswersUntilRead() async {
+        let control = FakeControlAPI()
+        control.registryResult = .failure(ControlAPIError.accessDenied)
+        let chat = FakeFleetAPI()
+        chat.conversationsResults = [.success(ConversationListResponse(conversations: [
+            ConversationSummary(conversationId: "thread", agent: "Builder", externalRef: "main", nextSeq: 10),
+            ConversationSummary(conversationId: "other", agent: "Planner", externalRef: "other", nextSeq: 20)
+        ]))]
+        let proactive = ConversationEvent(
+            eventId: "direct", seq: 8, kind: .turnRecoveredAnswer,
+            payload: .turnRecoveredAnswer(TurnRecoveredAnswerPayload(text: "Private text", truncated: nil, proactive: true))
+        )
+        chat.catchUpResults = [.success(CatchUpResponse(
+            events: [
+                TestEvent.final("old", seq: 4), TestEvent.text("s", seq: 5, text: "Hello"),
+                TestEvent.progress("s", seq: 6), TestEvent.final("s", seq: 7), proactive,
+                TestEvent.final("n", seq: 9, text: "")
+            ],
+            nextAfterSeq: 9, hasMore: false
+        ))]
+
+        let content = await GlanceContent.load(using: actions(control, chat: chat, seen: ["Builder": 4]))
+
+        XCTAssertEqual(content.state, .current)
+        XCTAssertFalse(content.controlAvailable)
+        XCTAssertEqual(content.attentionCount, 2)
+        XCTAssertEqual(content.summaryLine, "2 unread DMs")
+        XCTAssertEqual(content.latestSenderLine, "Latest from Builder")
+        XCTAssertNil(content.agentsLine)
+        XCTAssertEqual(chat.catchUpCursors, [4])
+        XCTAssertFalse(content.summaryLine.contains("Private text"))
+
+        let read = await GlanceContent.load(using: actions(control, chat: chat, seen: ["Builder": 9]))
+        XCTAssertEqual(read.attentionCount, 0)
+        XCTAssertEqual(read.summaryLine, "0 unread DMs")
+        XCTAssertEqual(chat.catchUpCursors, [4], "an already seen thread needs no replay")
+    }
+
+    func testIncompleteReplayShowsALowerBoundNotAnExactZero() {
+        let partial = GlanceContent(summary: .init(
+            waiting: [], needingAttention: [], agentCount: 0, controlAvailable: false,
+            unread: .init(count: 3, isPartial: true)
+        ))
+        XCTAssertEqual(partial.attentionNumber, "3+")
+        XCTAssertEqual(partial.unreadLine, "3+ unread DMs")
+
+        let unknown = GlanceContent(summary: .init(
+            waiting: [], needingAttention: [], agentCount: 0, controlAvailable: false,
+            unread: .init(isPartial: true)
+        ))
+        XCTAssertFalse(unknown.summaryLine.contains("0"))
     }
 
     func testAFleetWithNoAgentsSaysNothingAboutAgents() {
