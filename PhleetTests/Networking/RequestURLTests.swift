@@ -101,6 +101,27 @@ final class RequestURLTests: XCTestCase {
         XCTAssertNil(page.gap)
     }
 
+    func testConversationSearchEncodesSpecialCharactersAndPaginates() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SearchURLProtocol.self]
+        let transport = URLSession(configuration: configuration)
+        defer { transport.invalidateAndCancel() }
+        let api = URLSessionFleetAPIClient(session: transport, serviceToken: nil)
+        let page = try await api.searchConversation(
+            origin: origin, accessToken: "sample", conversationId: "thread",
+            query: "a + & # 🧭", beforeSeq: 50, limit: 20
+        )
+        XCTAssertEqual(page.matches.first?.eventId, "event-49")
+        XCTAssertEqual(page.matches.first?.snippet, "Preview")
+        XCTAssertTrue(page.hasMore)
+        let window = try await api.window(
+            origin: origin, accessToken: "sample", conversationId: "thread", aroundSeq: 49, limit: 100
+        )
+        XCTAssertEqual(window.nextAfterSeq, 51)
+        XCTAssertEqual(window.hasOlder, true)
+        XCTAssertEqual(window.hasNewer, false)
+    }
+
     func testAChatRequestCarriesTheTokenAndTheProxysServiceTokenInHeadersOnly() throws {
         let url = try URLSessionFleetAPIClient.routeURL(origin: origin, path: "/v1/conversations")
         let request = URLSessionFleetAPIClient.request(
@@ -164,6 +185,44 @@ private final class HistoryURLProtocol: URLProtocol {
         client?.urlProtocol(self, didLoad: Data(
             #"{"protocol":"fleet.conversation.v1","events":[],"gap":null,"nextAfterSeq":41,"hasMore":true}"#.utf8
         ))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+private final class SearchURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        let url = request.url!
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer sample")
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let body: String
+        switch url.path {
+        case "/v1/conversations/thread/search":
+            XCTAssertTrue(url.absoluteString.contains("%2B"))
+            XCTAssertEqual(query, [
+                URLQueryItem(name: "q", value: "a + & # 🧭"),
+                URLQueryItem(name: "limit", value: "20"),
+                URLQueryItem(name: "beforeSeq", value: "50")
+            ])
+            body = #"{"protocol":"fleet.conversation.v1","matches":[{"seq":49,"eventId":"event-49","kind":"submission.text","snippet":"Preview"}],"hasMore":true}"#
+        case "/v1/conversations/thread/events":
+            XCTAssertEqual(query, [
+                URLQueryItem(name: "aroundSeq", value: "49"), URLQueryItem(name: "limit", value: "100")
+            ])
+            body = #"{"protocol":"fleet.conversation.v1","events":[],"nextAfterSeq":51,"hasOlder":true,"hasNewer":false}"#
+        default:
+            XCTFail("Unexpected route")
+            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 }

@@ -470,6 +470,26 @@ final class ConversationSmokeTests: XCTestCase {
         XCTAssertTrue(live.isHittable, "the live reply was appended to the tail")
     }
 
+    func testSearchJumpsToOlderWindowAndReturnsToLatest() {
+        let app = launchAndOpenTheThread(extraArguments: [LaunchArguments.tallTranscript])
+        let latest = seededReply(29, in: app)
+        XCTAssertTrue(latest.waitForExistence(timeout: 30))
+        let target = seededReply(3, in: app)
+        XCTAssertFalse(target.exists)
+        app.buttons["conversation.search.open"].tap()
+        let query = app.textFields["conversation.search.query"]
+        XCTAssertTrue(query.waitForExistence(timeout: 5))
+        query.tap()
+        query.typeText("Seeded reply 3 of")
+        app.buttons["Search"].tap()
+        XCTAssertTrue(target.waitForExistence(timeout: 10))
+        XCTAssertTrue(target.isHittable)
+        app.buttons["conversation.search.latest"].tap()
+        XCTAssertTrue(latest.waitForExistence(timeout: 10))
+        XCTAssertTrue(latest.isHittable)
+        XCTAssertFalse(target.exists)
+    }
+
     private func seededReply(_ index: Int, in app: XCUIApplication) -> XCUIElement {
         app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS %@", "Seeded reply \(index) of 29")

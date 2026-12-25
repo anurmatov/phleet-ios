@@ -336,6 +336,8 @@ struct CatchUpResponse: Equatable, Sendable, Decodable {
     let events: [ConversationEvent]
     let nextAfterSeq: Int
     let hasMore: Bool
+    let hasOlder: Bool?
+    let hasNewer: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case protocolVersion = "protocol"
@@ -343,6 +345,8 @@ struct CatchUpResponse: Equatable, Sendable, Decodable {
         case events
         case nextAfterSeq
         case hasMore
+        case hasOlder
+        case hasNewer
     }
 
     init(
@@ -350,13 +354,17 @@ struct CatchUpResponse: Equatable, Sendable, Decodable {
         events: [ConversationEvent],
         nextAfterSeq: Int,
         hasMore: Bool,
-        protocolVersion: String? = nil
+        protocolVersion: String? = nil,
+        hasOlder: Bool? = nil,
+        hasNewer: Bool? = nil
     ) {
         self.protocolVersion = protocolVersion
         self.gap = gap
         self.events = events
         self.nextAfterSeq = nextAfterSeq
         self.hasMore = hasMore
+        self.hasOlder = hasOlder
+        self.hasNewer = hasNewer
     }
 
     init(from decoder: Decoder) throws {
@@ -366,6 +374,27 @@ struct CatchUpResponse: Equatable, Sendable, Decodable {
         events = try container.decodeIfPresent([ConversationEvent].self, forKey: .events) ?? []
         nextAfterSeq = try container.decode(Int.self, forKey: .nextAfterSeq)
         hasMore = try container.decodeIfPresent(Bool.self, forKey: .hasMore) ?? false
+        hasOlder = try container.decodeIfPresent(Bool.self, forKey: .hasOlder)
+        hasNewer = try container.decodeIfPresent(Bool.self, forKey: .hasNewer)
+    }
+}
+
+struct ConversationSearchMatch: Decodable, Equatable, Sendable {
+    let seq: Int
+    let eventId: String
+    let kind: String
+    let emittedAt: String?
+    let snippet: String
+}
+
+struct ConversationSearchResponse: ProtocolVersionedResponse, Decodable, Sendable {
+    let protocolVersion: String?
+    let matches: [ConversationSearchMatch]
+    let hasMore: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case protocolVersion = "protocol"
+        case matches, hasMore
     }
 }
 

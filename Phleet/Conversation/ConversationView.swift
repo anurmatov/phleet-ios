@@ -27,6 +27,9 @@ struct ConversationView: View {
     var openAgent: (() -> Void)?
 
     @State private var announcedCount = 0
+    @State private var showsSearch = false
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
     @State private var followsBottom = true
     @State private var readerIsScrolling = false
     @State private var transcriptFrame: CGRect?
@@ -53,6 +56,12 @@ struct ConversationView: View {
                 Task { await model.resumeManually() }
             }
 
+            if showsSearch { searchBar }
+            if model.detachedHistory != nil {
+                Button("Jump to latest") { model.jumpToLatest() }
+                    .accessibilityIdentifier("conversation.search.latest")
+                    .padding(.vertical, 6)
+            }
             transcript
 
             composer(draft: draft)
@@ -60,6 +69,16 @@ struct ConversationView: View {
         .navigationTitle(Text(verbatim: model.agent.displayName))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showsSearch = true
+                    searchFocused = true
+                } label: {
+                    Label("Search in conversation", systemImage: "magnifyingglass")
+                }
+                .accessibilityIdentifier("conversation.search.open")
+                .disabled(model.conversationId == nil || showsSearch)
+            }
             if let openAgent {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -85,6 +104,7 @@ struct ConversationView: View {
             addPicked(items)
         }
         .onDisappear {
+            if showsSearch { model.closeSearch() }
             model.speechAudio.cancel()
             pickerTask?.cancel()
         }
@@ -110,6 +130,59 @@ struct ConversationView: View {
         )
     }
 
+    private var searchBar: some View {
+        VStack(spacing: 4) {
+            HStack {
+                TextField("Search messages", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .submitLabel(.search)
+                    .focused($searchFocused)
+                    .accessibilityIdentifier("conversation.search.query")
+                    .onSubmit { submitSearch() }
+                Button("Search", action: submitSearch)
+                Button("Close") {
+                    searchFocused = false
+                    showsSearch = false
+                    query = ""
+                    model.closeSearch()
+                }
+            }
+            HStack {
+                Button {
+                    model.moveSearchMatch(by: -1)
+                } label: {
+                    Label("Newer match", systemImage: "chevron.down").labelStyle(.iconOnly)
+                }
+                .disabled((model.searchIndex ?? 0) == 0)
+                if model.searchError {
+                    Text("Search unavailable")
+                } else if let index = model.searchIndex {
+                    let count = model.searchMatches.count
+                    if model.hasOlderMatches { Text("\(index + 1) of \(count)+") }
+                    else { Text("\(index + 1) of \(count)") }
+                } else if model.submittedQuery != nil && !model.isSearching {
+                    Text("No matches")
+                }
+                if model.isSearching { ProgressView().controlSize(.small) }
+                Button {
+                    model.moveSearchMatch(by: 1)
+                } label: {
+                    Label("Older match", systemImage: "chevron.up").labelStyle(.iconOnly)
+                }
+                .disabled((model.searchIndex ?? 0) + 1 >= model.searchMatches.count
+                          && (!model.hasOlderMatches || model.isSearching))
+            }
+            .font(.caption)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 6)
+    }
+
+    private func submitSearch() {
+        searchFocused = false
+        model.searchMessages(query)
+    }
+
     private var transcript: some View {
         GeometryReader { viewport in
             ScrollViewReader { proxy in
@@ -122,9 +195,14 @@ struct ConversationView: View {
                             proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
                         }
                     }
-                    .onChange(of: model.machine.entries.first?.id) { old, _ in
+                    .onChange(of: model.searchScrollRevision) { _, _ in
+                        followsBottom = model.highlightedRow == nil
+                        if let row = model.highlightedRow { proxy.scrollTo(row, anchor: .center) }
+                        else { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
+                    }
+                    .onChange(of: model.displayedTranscript.entries.first?.id) { old, _ in
                         guard !followsBottom, let old,
-                              model.machine.entries.contains(where: { $0.id == old }) else { return }
+                              model.displayedTranscript.entries.contains(where: { $0.id == old }) else { return }
                         proxy.scrollTo(old, anchor: .top)
                     }
             }
@@ -135,9 +213,10 @@ struct ConversationView: View {
     private func transcriptScroll(viewportHeight: CGFloat, proxy: ScrollViewProxy) -> some View {
         let scroll = ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if model.hasOlderHistory {
+                if model.detachedHistory?.hasOlder ?? model.hasOlderHistory {
                     Button {
-                        Task { await model.loadOlderHistory() }
+                        if model.detachedHistory != nil { model.pageDetachedHistory(older: true) }
+                        else { Task { await model.loadOlderHistory() } }
                     } label: {
                         if model.isLoadingOlderHistory {
                             ProgressView()
@@ -146,27 +225,28 @@ struct ConversationView: View {
                         }
                     }
                     .font(.caption)
-                    .disabled(model.isLoadingOlderHistory)
+                    .disabled(model.isLoadingOlderHistory || model.isSearching)
                 }
+                let machine = model.displayedTranscript
                 let days = dayHeaders
-                ForEach(model.machine.entries) { entry in
+                ForEach(machine.entries) { entry in
                     VStack(alignment: .leading, spacing: 16) {
                         if let day = days[entry.id] {
                             dayHeader(day)
                         }
                         switch entry {
                         case .submission(let submissionId):
-                            if let record = model.machine.record(submissionId) {
+                            if let record = machine.record(submissionId) {
                                 let running = record.state.ownsProgressIndicator
                                 TranscriptEntryView(
                                     record: record,
-                                    activity: model.machine.activity,
+                                    activity: machine.activity,
                                     images: model.images,
                                     sendAgain: { Task { await model.sendAgain(after: submissionId) } },
-                                    quoted: model.machine.quoted(for: record),
+                                    quoted: machine.quoted(for: record),
                                     agentName: model.agent.displayName,
-                                    turnStartedAt: running ? model.machine.turnStartedAt : nil,
-                                    trail: running ? model.machine.trail : [],
+                                    turnStartedAt: running ? machine.turnStartedAt : nil,
+                                    trail: running ? machine.trail : [],
                                     onReply: { message in
                                         model.startReply(to: message)
                                         composerFocused = true
@@ -203,7 +283,17 @@ struct ConversationView: View {
                             )
                         }
                     }
+                    .background {
+                        if model.highlightedRow == entry.id {
+                            RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18))
+                        }
+                    }
                     .id(entry.id)
+                }
+                if model.detachedHistory?.hasNewer == true {
+                    Button("Load newer messages") { model.pageDetachedHistory(older: false) }
+                        .font(.caption)
+                        .disabled(model.isSearching)
                 }
                 Color.clear.frame(height: 1)
                     .accessibilityHidden(true)
@@ -215,6 +305,7 @@ struct ConversationView: View {
             .onGeometryChange(for: CGRect.self) { geometry in
                 geometry.frame(in: .named(Self.transcriptSpace))
             } action: { new in
+                guard model.detachedHistory == nil, model.highlightedRow == nil else { return }
                 let old = transcriptFrame ?? new
                 let resized = measuredViewportHeight != viewportHeight
                 transcriptFrame = new
@@ -258,7 +349,7 @@ struct ConversationView: View {
                     readerIsScrolling = phase == .interacting || phase == .decelerating
                     // Do not fight momentum by restoring an anchor while the drag is settling.
                     if phase == .idle, oldPhase == .interacting || oldPhase == .decelerating,
-                       !followsBottom,
+                       !followsBottom, model.detachedHistory == nil, model.highlightedRow == nil,
                        context.geometry.visibleRect.minY <= 60 {
                         Task { await model.loadOlderHistory() }
                     }
@@ -276,9 +367,9 @@ struct ConversationView: View {
         var headers: [String: Date] = [:]
         var current: DateComponents?
         let calendar = Calendar.current
-        for entry in model.machine.entries {
+        for entry in model.displayedTranscript.entries {
             guard case .submission(let submissionId) = entry,
-                  let sentAt = model.machine.record(submissionId)?.sentAt else { continue }
+                  let sentAt = model.displayedTranscript.record(submissionId)?.sentAt else { continue }
             let day = calendar.dateComponents([.year, .month, .day], from: sentAt)
             if day != current {
                 current = day
