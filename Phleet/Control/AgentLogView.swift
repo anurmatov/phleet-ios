@@ -9,7 +9,9 @@ struct AgentLogView: View {
     let agentName: String
 
     @Environment(AppEnvironment.self) private var appEnvironment
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var model: AgentLogModel?
+    @State private var filter: AgentLogFilter = .all
 
     var body: some View {
         Group {
@@ -32,30 +34,55 @@ struct AgentLogView: View {
         }
     }
 
-    private func log(_ model: AgentLogModel) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
-                if model.tail.droppedCount > 0 {
-                    Text("agentLog.truncated")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .padding(.bottom, 4)
-                }
-
-                ForEach(model.tail.lines) { line in
-                    Text(verbatim: line.text.isEmpty ? " " : line.text)
-                        .font(.footnote.monospaced())
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier(AccessibilityIdentifier.agentLogLine.identifier)
-                }
-
-                AgentLogStateLine(state: model.state, isEmpty: model.tail.lines.isEmpty)
-                    .padding(.top, 8)
-            }
-            .padding()
+    private var levelPicker: some View {
+        Picker("agentLog.filter.title", selection: $filter) {
+            Text("agentLog.filter.all").tag(AgentLogFilter.all)
+            Text("agentLog.filter.error").tag(AgentLogFilter.error)
+            Text("agentLog.filter.warn").tag(AgentLogFilter.warn)
+            Text("agentLog.filter.info").tag(AgentLogFilter.info)
         }
-        .defaultScrollAnchor(.bottom)
+        .accessibilityIdentifier(AccessibilityIdentifier.agentLogFilter.identifier)
+        .accessibilityLabel(AccessibilityIdentifier.agentLogFilter.localizedLabel)
+    }
+
+    private func log(_ model: AgentLogModel) -> some View {
+        let entries = AgentLogFormatting.entries(in: model.tail).filter(filter.includes)
+        return VStack(spacing: 0) {
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    levelPicker.pickerStyle(.menu)
+                } else {
+                    levelPicker.pickerStyle(.segmented)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 6)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    if model.tail.droppedCount > 0 {
+                        Text("agentLog.truncated")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    ForEach(entries) { entry in
+                        AgentLogEntryRow(entry: entry)
+                    }
+
+                    if entries.isEmpty && !model.tail.lines.isEmpty {
+                        Text("agentLog.filter.empty")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    AgentLogStateLine(state: model.state, isEmpty: model.tail.lines.isEmpty)
+                        .padding(.top, 8)
+                }
+                .padding()
+            }
+            .defaultScrollAnchor(.bottom)
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -66,6 +93,81 @@ struct AgentLogView: View {
                 .accessibilityIdentifier(AccessibilityIdentifier.agentLogReload.identifier)
                 .accessibilityLabel(AccessibilityIdentifier.agentLogReload.localizedLabel)
             }
+        }
+    }
+}
+
+struct AgentLogEntryRow: View {
+    let entry: LogEntry
+
+    private var tint: Color {
+        switch entry.level {
+        case .error: .red
+        case .warn: .orange
+        case .info: .teal
+        default: .secondary
+        }
+    }
+
+    private var accented: Bool { entry.level == .error || entry.level == .warn }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if entry.timestamp != nil || entry.level != nil {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if let timestamp = entry.timestamp {
+                        Text(verbatim: timestamp).fixedSize()
+                    }
+                    if let level = entry.level {
+                        Text(verbatim: badge(level))
+                            .fontWeight(.semibold)
+                            .foregroundStyle(tint)
+                            .padding(.horizontal, 4)
+                            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
+                            .accessibilityLabel(Text(levelLabel(level)))
+                    }
+                    if let source = entry.source {
+                        Text(verbatim: source)
+                    }
+                }
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier(AccessibilityIdentifier.agentLogLine.identifier)
+            }
+            ForEach(entry.lines) { line in
+                Text(verbatim: line.text.isEmpty ? " " : line.text)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(line.isStack ? .secondary : .primary)
+                    .accessibilityIdentifier(AccessibilityIdentifier.agentLogLine.identifier)
+            }
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, accented ? 8 : 0)
+        .padding(.vertical, accented ? 4 : 0)
+        .background(accented ? tint.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 4))
+        .overlay(alignment: .leading) {
+            if accented {
+                Capsule().fill(tint).frame(width: 2)
+            }
+        }
+    }
+
+    private func badge(_ level: LogEntry.Level) -> String {
+        switch level {
+        case .error: "ERR"
+        case .warn: "WRN"
+        case .info: "INF"
+        case .debug: "DBG"
+        }
+    }
+
+    private func levelLabel(_ level: LogEntry.Level) -> LocalizedStringKey {
+        switch level {
+        case .error: "agentLog.filter.error"
+        case .warn: "agentLog.filter.warn"
+        case .info: "agentLog.filter.info"
+        case .debug: "agentLog.level.debug"
         }
     }
 }
