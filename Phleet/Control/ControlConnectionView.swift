@@ -17,6 +17,7 @@ struct ControlConnectionView: View {
     @Environment(AppEnvironment.self) private var appEnvironment
     @Environment(\.dismiss) private var dismiss
     @State private var isConfirmingSignOut = false
+    @State private var widgetCadence = WidgetCadence.standard
 
     var body: some View {
         NavigationStack {
@@ -48,6 +49,8 @@ struct ControlConnectionView: View {
 
                 signOutSection
 
+                widgetRefreshSection
+
                 Section {
                     NavigationLink {
                         AboutView()
@@ -73,6 +76,26 @@ struct ControlConnectionView: View {
                     .accessibilityLabel(AccessibilityIdentifier.connectionDone.localizedLabel)
                 }
             }
+        }
+    }
+
+    private var widgetRefreshSection: some View {
+        Section {
+            Picker("connection.widgetRefresh", selection: $widgetCadence) {
+                Text("connection.widgetRefresh.fifteen").tag(WidgetCadence.fifteenMinutes)
+                Text("connection.widgetRefresh.thirty").tag(WidgetCadence.thirtyMinutes)
+                Text("connection.widgetRefresh.hour").tag(WidgetCadence.oneHour)
+            }
+            .accessibilityIdentifier(AccessibilityIdentifier.widgetRefresh.identifier)
+            .accessibilityLabel(AccessibilityIdentifier.widgetRefresh.localizedLabel)
+            .onAppear { widgetCadence = appEnvironment.widgetPreferences.cadence }
+            .onChange(of: widgetCadence) { _, cadence in
+                guard appEnvironment.widgetPreferences.cadence != cadence else { return }
+                appEnvironment.widgetPreferences.cadence = cadence
+                appEnvironment.glance.refreshFleet()
+            }
+        } footer: {
+            Text("connection.widgetRefresh.help")
         }
     }
 

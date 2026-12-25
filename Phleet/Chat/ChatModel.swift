@@ -55,6 +55,7 @@ final class ChatModel {
     private let chatAPI: FleetAPIClient
     private let tokens: AccessTokenHolder
     private let preferences: PreferenceStore
+    private let onSeenPositionsChanged: ([String: Int]) -> Void
     private let makeConversation: @MainActor (ChatAgent, SessionLimits) -> ConversationModel
 
     /// Not observed: a thread's model is made the first time its screen asks for it, which is
@@ -68,6 +69,7 @@ final class ChatModel {
         chatAPI: FleetAPIClient,
         tokens: AccessTokenHolder,
         preferences: PreferenceStore = InMemoryPreferenceStore(),
+        onSeenPositionsChanged: @escaping ([String: Int]) -> Void = { _ in },
         makeConversation: @escaping @MainActor (ChatAgent, SessionLimits) -> ConversationModel
     ) {
         self.api = api
@@ -76,6 +78,7 @@ final class ChatModel {
         self.tokens = tokens
         self.preferences = preferences
         self.seenPositions = preferences.integers(forKey: PreferenceKey.seenThreadPositions)
+        self.onSeenPositionsChanged = onSeenPositionsChanged
         self.makeConversation = makeConversation
     }
 
@@ -143,6 +146,7 @@ final class ChatModel {
         guard position > (seenPositions[agent.agentName] ?? 0) else { return }
         seenPositions[agent.agentName] = position
         preferences.setIntegers(seenPositions, forKey: PreferenceKey.seenThreadPositions)
+        onSeenPositionsChanged(seenPositions)
     }
 
     /// `GET /v1/conversations`, for the thread each agent has under the reference both clients

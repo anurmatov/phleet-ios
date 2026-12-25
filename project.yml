@@ -82,6 +82,7 @@ targets:
       - path: Phleet/Glance/AgentCardContent.swift
       - path: Phleet/Glance/RefreshAgentCardIntent.swift
       - path: Phleet/Shortcuts/QuickActions.swift
+      - path: Phleet/Glance/WidgetPreferences.swift
       - path: Phleet/Credentials/CredentialStore.swift
       - path: Phleet/Credentials/DeviceCredential.swift
       - path: Phleet/Credentials/KeychainCredentialStore.swift

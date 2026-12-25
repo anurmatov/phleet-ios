@@ -47,9 +47,9 @@ struct RootView: View {
             runsPath = NavigationPath()
             chatPath = NavigationPath()
         }
-        .onChange(of: scenePhase) { _, newPhase in
+        .onChange(of: scenePhase, initial: true) { _, newPhase in
             if newPhase == .active {
-                appEnvironment.glance.refreshAgentCards()
+                appEnvironment.glance.refresh()
             }
         }
     }

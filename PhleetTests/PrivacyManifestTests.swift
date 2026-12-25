@@ -5,8 +5,8 @@ final class PrivacyManifestTests: XCTestCase {
         let app = Bundle.main
         let plugIns = try XCTUnwrap(app.builtInPlugInsURL)
         for (bundleURL, defaultsReasons) in [
-            (app.bundleURL, ["CA92.1"]),
-            (plugIns.appendingPathComponent("PhleetWidgets.appex"), []),
+            (app.bundleURL, ["CA92.1", "1C8F.1"]),
+            (plugIns.appendingPathComponent("PhleetWidgets.appex"), ["1C8F.1"]),
             (plugIns.appendingPathComponent("PhleetShare.appex"), ["1C8F.1"]),
         ] {
             let data = try Data(contentsOf: bundleURL.appendingPathComponent("PrivacyInfo.xcprivacy"))

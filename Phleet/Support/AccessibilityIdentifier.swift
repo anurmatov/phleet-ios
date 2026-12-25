@@ -109,6 +109,7 @@ enum AccessibilityIdentifier: String, CaseIterable {
     case startDone = "start.done"
     case startClose = "start.close"
 
+    case widgetRefresh = "connection.widgetRefresh"
     case connectionAddress = "connection.address"
     case pushState = "push.state"
     case pushTurnOn = "push.turnOn"

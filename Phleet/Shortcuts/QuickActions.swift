@@ -27,22 +27,33 @@ struct QuickActions {
         case refused
     }
 
-    /// The fleet in two numbers and a few names.
+    struct UnreadMessages: Equatable, Sendable {
+        var count = 0
+        var latestSender: String?
+        var isPartial = false
+    }
+
+    /// A missing source is not a count of zero.
     struct FleetSummary: Equatable, Sendable {
         /// What each waiting run is waiting for, oldest first.
         let waiting: [String]
         /// Agents that are down or late.
         let needingAttention: [String]
         let agentCount: Int
+        var gatesAvailable = true
+        var unread: UnreadMessages?
     }
 
     let credentialStore: CredentialStore
     let controlAPI: ControlAPIClient
     let makeChatAPI: (AccessServiceToken?) -> FleetAPIClient
     let newIdentifier: () -> String
+    var readSeenPositions: (String) -> [String: Int] = { _ in [:] }
 
     /// The real thing: the Keychain, and sessions with the same rules the app's own have.
-    static func live() -> QuickActions {
+    static func live(
+        readSeenPositions: @escaping (String) -> [String: Int] = { _ in [:] }
+    ) -> QuickActions {
         QuickActions(
             credentialStore: liveCredentialStore(),
             controlAPI: URLSessionControlAPIClient(session: ControlTransport.makeSession()),
@@ -54,7 +65,8 @@ struct QuickActions {
                     serviceToken: serviceToken
                 )
             },
-            newIdentifier: ClientIdentifier.random
+            newIdentifier: ClientIdentifier.random,
+            readSeenPositions: readSeenPositions
         )
     }
 
@@ -113,26 +125,106 @@ struct QuickActions {
 
     // MARK: - What is waiting
 
-    func fleetSummary() async throws -> FleetSummary {
+    func fleetSummary(includeUnread: Bool = false) async throws -> FleetSummary {
         let session = try await signIn()
+        let unread = includeUnread ? (try? await unreadMessages(in: session)) : nil
+        var agents: [FleetAgent]?
+        var gates: [PendingGate]?
         do {
             let registry = try await controlAPI.signalRegistry(session.connection)
-            let agents = try await controlAPI.agents(session.connection)
+            agents = try await controlAPI.agents(session.connection)
             let runs = try await controlAPI.workflows(session.connection)
-
-            let gates = PendingGates.derive(runs: runs, registry: registry)
-            return FleetSummary(
-                waiting: gates.map { $0.heading + " — " + RunSubject.text(for: $0.run) },
-                needingAttention: agents
-                    .filter { $0.health.needsAttention }
-                    .sorted(by: FleetAgent.glanceOrder)
-                    .map(\.title),
-                agentCount: agents.count
-            )
-        } catch ControlAPIError.unauthorized {
-            throw Failure.signedOut
+            gates = PendingGates.derive(runs: runs, registry: registry)
         } catch {
-            throw Failure.unreachable
+            // A widget can show the sources it successfully read. Shortcuts still require
+            // the full control summary, and a widget with no successful read stays unavailable.
+            if !includeUnread || (agents == nil && unread == nil) {
+                if case ControlAPIError.unauthorized = error { throw Failure.signedOut }
+                throw Failure.unreachable
+            }
+        }
+
+        return FleetSummary(
+            waiting: (gates ?? []).map { $0.heading + " — " + RunSubject.text(for: $0.run) },
+            needingAttention: (agents ?? [])
+                .filter { $0.health.needsAttention }
+                .sorted(by: FleetAgent.glanceOrder)
+                .map(\.title),
+            agentCount: agents?.count ?? 0,
+            gatesAvailable: gates != nil,
+            unread: includeUnread ? (unread ?? UnreadMessages(isPartial: true)) : nil
+        )
+    }
+
+    /// Conversation heads include progress and user messages, so their sequence deltas aren't
+    /// unread counts. Read retained agent answers after the phone's last seen position.
+    private func unreadMessages(in session: SignIn) async throws -> UnreadMessages {
+        let chat = makeChatAPI(session.credential.serviceToken)
+        let seen = readSeenPositions(session.credential.clientInstanceId)
+        let list = try await chat.conversations(origin: session.origin, accessToken: session.token)
+        let pending = list.conversations.filter {
+            $0.externalRef == ChatThread.externalRef && $0.nextSeq > 0
+                && $0.nextSeq - 1 > (seen[$0.agent] ?? 0)
+        }
+        guard !pending.isEmpty else { return UnreadMessages() }
+
+        let limits = try await chat.session(origin: session.origin, accessToken: session.token).limits
+        let limit = max(1, min(limits.catchUpLimitDefault, limits.catchUpLimitMax))
+        var unread = UnreadMessages()
+        var newest = Date.distantPast
+        // Bound work per timeline; large backlogs are shown as a lower bound, never a false zero.
+        var remainingPages = 12
+
+        for thread in pending {
+            var cursor = max(0, seen[thread.agent] ?? 0)
+            let head = thread.nextSeq - 1
+            while cursor < head {
+                guard remainingPages > 0 else {
+                    unread.isPartial = true
+                    return unread
+                }
+                try Task.checkCancellation()
+                remainingPages -= 1
+
+                guard let page = try? await chat.catchUp(
+                    origin: session.origin, accessToken: session.token, conversationId: thread.conversationId,
+                    afterSeq: cursor, limit: limit
+                ) else {
+                    unread.isPartial = true
+                    break
+                }
+
+                for event in page.events {
+                    guard let seq = event.seq, seq > cursor, seq <= head else { continue }
+                    guard Self.isAgentMessage(event.payload) else { continue }
+                    unread.count += 1
+                    let date = event.emittedDate ?? thread.lastActivityAt ?? .distantPast
+                    if unread.latestSender == nil || date > newest {
+                        newest = date
+                        unread.latestSender = thread.agent
+                    }
+                }
+
+                if page.gap != nil { unread.isPartial = true }
+                guard page.hasMore else { break }
+                guard page.nextAfterSeq > cursor else {
+                    unread.isPartial = true
+                    break
+                }
+                cursor = page.nextAfterSeq
+            }
+        }
+        return unread
+    }
+
+    private static func isAgentMessage(_ payload: EventPayload) -> Bool {
+        switch payload {
+        case .turnFinal(let answer):
+            return !answer.text.isEmpty || !answer.attachments.isEmpty
+        case .turnRecoveredAnswer(let answer):
+            return !answer.text.isEmpty || !answer.attachments.isEmpty
+        default:
+            return false
         }
     }
 

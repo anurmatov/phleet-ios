@@ -23,6 +23,8 @@ struct GlanceContent: Equatable, Sendable {
     /// Agents that are down or late, most urgent first.
     let needingAttention: [String]
     let agentCount: Int
+    let gatesAvailable: Bool
+    let unread: QuickActions.UnreadMessages?
 
     static let signedOut = GlanceContent(
         state: .signedOut, waitingCount: 0, firstWaiting: nil, needingAttention: [], agentCount: 0
@@ -39,7 +41,8 @@ struct GlanceContent: Equatable, Sendable {
         waitingCount: 2,
         firstWaiting: "Merge approval — example/project · PR #42",
         needingAttention: [],
-        agentCount: 4
+        agentCount: 4,
+        unread: .init(count: 1, latestSender: "Example agent")
     )
 
     init(
@@ -47,13 +50,17 @@ struct GlanceContent: Equatable, Sendable {
         waitingCount: Int,
         firstWaiting: String?,
         needingAttention: [String],
-        agentCount: Int
+        agentCount: Int,
+        gatesAvailable: Bool = true,
+        unread: QuickActions.UnreadMessages? = nil
     ) {
         self.state = state
         self.waitingCount = waitingCount
         self.firstWaiting = firstWaiting
         self.needingAttention = needingAttention
         self.agentCount = agentCount
+        self.gatesAvailable = gatesAvailable
+        self.unread = unread
     }
 
     init(summary: QuickActions.FleetSummary) {
@@ -62,7 +69,9 @@ struct GlanceContent: Equatable, Sendable {
             waitingCount: summary.waiting.count,
             firstWaiting: summary.waiting.first,
             needingAttention: summary.needingAttention,
-            agentCount: summary.agentCount
+            agentCount: summary.agentCount,
+            gatesAvailable: summary.gatesAvailable,
+            unread: summary.unread
         )
     }
 
@@ -72,15 +81,23 @@ struct GlanceContent: Equatable, Sendable {
         self = failure == .signedOut ? .signedOut : .unreachable
     }
 
-    /// Whether anything on the widget asks for a person: a run waiting, or an agent down.
+    var attentionCount: Int { waitingCount + (unread?.count ?? 0) }
+    var hasPartialCount: Bool { !gatesAvailable || unread?.isPartial == true }
+
+    var attentionNumber: String {
+        if attentionCount == 0 && hasPartialCount { return "—" }
+        return attentionCount.formatted() + (hasPartialCount ? "+" : "")
+    }
+
+    /// Gates and messages ask for a person; down agents are a separate signal.
     var needsAttention: Bool {
-        state == .current && (waitingCount > 0 || !needingAttention.isEmpty)
+        state == .current && (attentionCount > 0 || !needingAttention.isEmpty)
     }
 
     /// Reads the fleet once and says what the widget should show.
     static func load(using actions: QuickActions) async -> GlanceContent {
         do {
-            return GlanceContent(summary: try await actions.fleetSummary())
+            return GlanceContent(summary: try await actions.fleetSummary(includeUnread: true))
         } catch let failure as QuickActions.Failure {
             return GlanceContent(failure: failure)
         } catch {
@@ -98,6 +115,9 @@ struct GlanceContent: Equatable, Sendable {
         case .unreachable:
             return String(localized: "glance.unreachable", bundle: .main)
         case .current:
+            guard gatesAvailable else {
+                return String(localized: "glance.controlUnavailable", bundle: .main)
+            }
             return waitingCount == 0
                 ? String(localized: "glance.nothingWaiting", bundle: .main)
                 : String(localized: "glance.waiting", bundle: .main)
@@ -115,19 +135,52 @@ struct GlanceContent: Equatable, Sendable {
             + needingAttention.joined(separator: ", ")
     }
 
+    /// Never show message contents in a widget.
+    var unreadLine: String? {
+        guard state == .current, let unread else { return nil }
+        if unread.isPartial {
+            if unread.count == 0 {
+                return String(localized: "glance.unreadUnavailable", bundle: .main)
+            }
+            return String(localized: "glance.unreadAtLeast \(unread.count.formatted())", bundle: .main)
+        }
+        if unread.count == 0 && gatesAvailable { return nil }
+        return String(localized: "glance.unread \(unread.count.formatted())", bundle: .main)
+    }
+
+    var latestSenderLine: String? {
+        guard let name = unread?.latestSender else { return nil }
+        return unread?.isPartial == true
+            ? String(localized: "glance.unreadSender \(name)", bundle: .main)
+            : String(localized: "glance.latestSender \(name)", bundle: .main)
+    }
+
+    var attentionLine: String {
+        String(localized: "glance.attention \(attentionNumber)", bundle: .main)
+    }
+
     /// One line for the smallest places: the lock screen's line of text, and VoiceOver.
     var summaryLine: String {
         switch state {
         case .signedOut, .unreachable:
             return waitingLine
         case .current:
-            var parts = [waitingCount == 0 ? waitingLine : String(waitingCount) + " " + waitingLine]
+            var parts: [String] = []
+            if gatesAvailable {
+                if waitingCount > 0 {
+                    parts.append(waitingCount.formatted() + " " + waitingLine)
+                } else if unreadLine == nil {
+                    parts.append(waitingLine)
+                }
+            }
+            if let unreadLine { parts.append(unreadLine) }
             if !needingAttention.isEmpty {
                 parts.append(
                     String(needingAttention.count) + " "
                         + String(localized: "glance.down", bundle: .main)
                 )
             }
+            if !gatesAvailable { parts.append(waitingLine) }
             return parts.joined(separator: " · ")
         }
     }
@@ -140,10 +193,12 @@ struct GlanceContent: Equatable, Sendable {
 protocol GlanceRefresher {
     func refresh()
     func refreshAgentCards()
+    func refreshFleet()
 }
 
 extension GlanceRefresher {
     func refreshAgentCards() { refresh() }
+    func refreshFleet() { refresh() }
 }
 
 /// Does nothing. What the tests and the scripted backend use.

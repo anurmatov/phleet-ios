@@ -3,9 +3,7 @@ import WidgetKit
 
 /// The widget, in each of the places it can sit.
 ///
-/// It says three things at most: how many runs are waiting, which agents are down, and when
-/// that was read. When it cannot say them it says why in words — a widget with a zero on it
-/// because it could not sign in would be read as "nothing is waiting".
+/// Counts gates and unread messages together, with down agents as a separate signal.
 ///
 /// Every state has a symbol as well as its words, and nothing is told by colour alone: the lock
 /// screen draws all of this in one tint.
@@ -42,9 +40,12 @@ struct FleetWidgetView: View {
     private var small: some View {
         VStack(alignment: .leading, spacing: 4) {
             headline
-            Text(verbatim: content.waitingLine)
+            Text(verbatim: content.summaryLine)
                 .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(2)
+            if let sender = content.latestSenderLine {
+                Text(verbatim: sender).font(.caption).lineLimit(1).privacySensitive()
+            }
             Spacer(minLength: 0)
             if let agents = content.agentsLine {
                 Text(verbatim: agents)
@@ -61,14 +62,17 @@ struct FleetWidgetView: View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 headline
-                Text(verbatim: content.waitingLine)
+                Text(verbatim: content.summaryLine)
                     .font(.subheadline)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2)
                 Spacer(minLength: 0)
                 readAt
             }
 
             VStack(alignment: .leading, spacing: 6) {
+                if let sender = content.latestSenderLine {
+                    Text(verbatim: sender).font(.footnote).lineLimit(2).privacySensitive()
+                }
                 if let first = content.firstWaiting {
                     Text(verbatim: first)
                         .font(.footnote)
@@ -92,7 +96,7 @@ struct FleetWidgetView: View {
         switch content.state {
         case .current:
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(verbatim: String(content.waitingCount))
+                Text(verbatim: content.attentionNumber)
                     .font(.largeTitle)
                     .fontWeight(.semibold)
                 if !content.needingAttention.isEmpty {
@@ -121,7 +125,9 @@ struct FleetWidgetView: View {
 
     private var inline: some View {
         Label {
-            Text(verbatim: content.summaryLine)
+            Text(verbatim: content.waitingCount > 0 && content.unreadLine != nil
+                ? content.attentionLine + " · " + content.summaryLine
+                : content.summaryLine)
         } icon: {
             Image(systemName: stateSymbol)
         }
@@ -133,7 +139,7 @@ struct FleetWidgetView: View {
             switch content.state {
             case .current:
                 VStack(spacing: 0) {
-                    Text(verbatim: String(content.waitingCount))
+                    Text(verbatim: content.attentionNumber)
                         .font(.title2)
                         .fontWeight(.semibold)
                     if !content.needingAttention.isEmpty {
@@ -151,16 +157,14 @@ struct FleetWidgetView: View {
     private var rectangular: some View {
         VStack(alignment: .leading, spacing: 2) {
             Label {
-                Text(verbatim: content.state == .current && content.waitingCount > 0
-                    ? String(content.waitingCount) + " " + content.waitingLine
-                    : content.waitingLine)
+                Text(verbatim: content.state == .current && content.attentionCount > 0 ? content.attentionLine : content.summaryLine)
             } icon: {
                 Image(systemName: stateSymbol)
             }
             .font(.headline)
 
-            if let agents = content.agentsLine {
-                Text(verbatim: agents)
+            if content.state == .current && content.attentionCount > 0 {
+                Text(verbatim: content.summaryLine)
                     .font(.caption)
                     .lineLimit(2)
             }
@@ -176,7 +180,10 @@ struct FleetWidgetView: View {
         case .unreachable: return "wifi.slash"
         case .current:
             if !content.needingAttention.isEmpty { return "exclamationmark.triangle.fill" }
-            return content.waitingCount > 0 ? "hand.raised.fill" : "checkmark.circle"
+            if content.waitingCount > 0 { return "hand.raised.fill" }
+            if (content.unread?.count ?? 0) > 0 { return "envelope.fill" }
+            if content.hasPartialCount { return "questionmark.circle" }
+            return "checkmark.circle"
         }
     }
 
