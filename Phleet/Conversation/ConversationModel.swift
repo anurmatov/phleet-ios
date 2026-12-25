@@ -3,8 +3,11 @@ import Observation
 
 /// One thread: open it, attach the stream, catch up, send, and keep the connection alive.
 ///
+/// A cold open reads one page below the first open's nextSeq. The page cursor bridges that
+/// snapshot to forward catch-up, even if the stream attaches at a newer live floor.
+///
 /// The attach order is deliberate and is the decision the whole type is built around. The stream
-/// is attached **before** catch-up is issued, because catch-up-then-attach leaves an interval
+/// is attached **before** forward catch-up is issued, because catch-up-then-attach leaves an interval
 /// between the read and the upgrade in which appended events belong to neither, and the client
 /// cannot tell a quiet interval from a lossy one. Buffering from `hello` onward means there is
 /// no interval at all, and one code path serves first connect, clean resume and post-`4413`
@@ -170,6 +173,12 @@ final class ConversationModel {
 
     /// `afterSeq` values this client has processed up to. Starts at the cold-start cursor.
     private(set) var lastAppliedSeq = CatchUpCursor.coldStart
+
+    private var initialBeforeSeq: Int?
+    private var initializedHistory = false
+    private var oldestLoadedSeq: Int?
+    private(set) var hasOlderHistory = false
+    private(set) var isLoadingOlderHistory = false
 
     // MARK: - Stopping
 
@@ -822,8 +831,38 @@ final class ConversationModel {
             return .stop
         }
 
-        conversationId = open.conversationId
         retainedFloorSeq = open.retainedFloorSeq
+        if !initializedHistory {
+            if let beforeSeq = initialBeforeSeq ?? (open.nextSeq > 1 ? open.nextSeq : nil) {
+                initialBeforeSeq = beforeSeq
+                do {
+                    let page = try await history(conversationId: open.conversationId, beforeSeq: beforeSeq)
+                    guard !Task.isCancelled else { return .retry }
+                    let events = backwardEvents(page, beforeSeq: beforeSeq)
+                    for event in events { machine.apply(event) }
+                    oldestLoadedSeq = events.first?.seq
+                    hasOlderHistory = page.hasMore && oldestLoadedSeq != nil
+                    lastAppliedSeq = page.nextAfterSeq
+                } catch AccessTokenHolder.Failure.deviceRevoked {
+                    connectionState = .revoked
+                    return .stop
+                } catch FleetAPIError.refused(.invalidCursor, _, _) {
+                    // The server's sequence was reset. Only an explicit cursor refusal can
+                    // invalidate this snapshot; a failed or cancelled read must retry it.
+                    initialBeforeSeq = nil
+                    connectionState = .offline
+                    return .retry
+                } catch FleetAPIError.rateLimited(let seconds) {
+                    connectionState = .rateLimited(seconds: seconds)
+                    return .retryAfter(seconds: seconds)
+                } catch {
+                    connectionState = .offline
+                    return .retry
+                }
+            }
+            initializedHistory = true
+        }
+        conversationId = open.conversationId
 
         // The floor is derived here, from this response, and nowhere else. Every attach — cold
         // start, resume, and recovery — uses the same value from the same source.
@@ -843,6 +882,7 @@ final class ConversationModel {
 
         buffer = BoundedLiveBuffer(capacity: limits.outboundBufferEvents)
         isApplyingLive = false
+        lastCloseAction = nil
 
         let frames = stream.frames(
             origin: origin,
@@ -852,20 +892,58 @@ final class ConversationModel {
             afterSeq: floor
         )
 
+        let (ready, hello) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let outcome: CycleOutcome = await withTaskGroup(of: AttachResult.self) { group in
+            group.addTask {
+                .stream(await self.consumeFrames(frames, hello: hello))
+            }
+            group.addTask {
+                for await _ in ready {
+                    return .catchUp(await self.catchUpAndGoLive())
+                }
+                return .catchUp(true) // No hello: use the stream's close outcome.
+            }
+            var outcome: CycleOutcome = .retry
+            for await result in group {
+                switch result {
+                case .stream(let closed):
+                    outcome = closed
+                case .catchUp(false):
+                    group.cancelAll()
+                    if let action = lastCloseAction, action == .disarm || action == .terminal {
+                        return .closed(action)
+                    }
+                    return connectionState == .revoked ? .stop : .retry
+                case .catchUp(true):
+                    break
+                }
+            }
+            return outcome
+        }
+        await advanceCursor(force: true)
+        return outcome
+    }
+
+    private enum AttachResult: Sendable {
+        case stream(CycleOutcome)
+        case catchUp(Bool)
+    }
+
+    private func consumeFrames(
+        _ frames: AsyncStream<ConversationStreamEvent>,
+        hello: AsyncStream<Void>.Continuation
+    ) async -> CycleOutcome {
+        defer { hello.finish() }
         var framesSinceHello = 0
         var connectedAt: Double?
         var outcome: CycleOutcome = .retry
-        var catchUp: Task<Void, Never>?
 
         for await item in frames {
             switch item {
             case .hello:
                 connectedAt = clock.uptimeSeconds
                 connectionState = .live
-                // Started as a sibling task rather than awaited inline: the frame loop must keep
-                // draining into the bounded buffer while catch-up runs, or the frames simply
-                // queue somewhere else and the bound means nothing.
-                catchUp = Task { await self.catchUpAndGoLive() }
+                hello.yield(())
 
             case .event(let event):
                 framesSinceHello += 1
@@ -895,12 +973,9 @@ final class ConversationModel {
             }
         }
 
-        await catchUp?.value
-
         policy.recordConnectionEnded(
             connectedForSeconds: connectedAt.map { clock.uptimeSeconds - $0 } ?? 0
         )
-        await advanceCursor(force: true)
         return outcome
     }
 
@@ -954,14 +1029,54 @@ final class ConversationModel {
         }
     }
 
+    // MARK: - Backward history
+
+    private func history(conversationId: String, beforeSeq: Int) async throws -> CatchUpResponse {
+        try await tokens.authorized { token in
+            try await api.history(
+                origin: origin, accessToken: token, conversationId: conversationId,
+                beforeSeq: beforeSeq, limit: min(100, max(1, limits.catchUpLimitMax))
+            )
+        }
+    }
+
+    private func backwardEvents(_ page: CatchUpResponse, beforeSeq: Int) -> [ConversationEvent] {
+        var seen: Set<Int> = []
+        return page.events.filter { event in
+            guard let seq = event.seq, seq > 0, seq < beforeSeq else { return false }
+            return seen.insert(seq).inserted
+        }
+    }
+
+    func loadOlderHistory() async {
+        guard hasOlderHistory, !isLoadingOlderHistory,
+              let conversationId, let beforeSeq = oldestLoadedSeq else { return }
+        isLoadingOlderHistory = true
+        defer { isLoadingOlderHistory = false }
+        do {
+            let page = try await history(conversationId: conversationId, beforeSeq: beforeSeq)
+            guard !Task.isCancelled else { return }
+            let events = backwardEvents(page, beforeSeq: beforeSeq)
+            if let oldest = events.first?.seq {
+                machine.prependHistory(events)
+                oldestLoadedSeq = oldest
+            }
+            hasOlderHistory = page.hasMore && !events.isEmpty
+        } catch AccessTokenHolder.Failure.deviceRevoked {
+            connectionState = .revoked
+        } catch {
+            // Keep the same boundary and the button available for a retry.
+        }
+    }
+
     // MARK: - Catch-up
 
-    private func catchUpAndGoLive() async {
-        var rounds = 0
-        repeat {
-            await catchUpPages()
-            rounds += 1
-        } while buffer.consumeOverflow() && rounds < Self.maxCatchUpRoundsPerAttach
+    private func catchUpAndGoLive() async -> Bool {
+        for round in 1...Self.maxCatchUpRoundsPerAttach {
+            guard await catchUpPages() else { return false }
+            if !buffer.consumeOverflow() { break }
+            if round == Self.maxCatchUpRoundsPerAttach { return false }
+        }
 
         // Drain and flip in one synchronous step: no `await` between them, so a frame cannot
         // arrive after the drain and before live application begins.
@@ -970,11 +1085,12 @@ final class ConversationModel {
         }
         isApplyingLive = true
         await advanceCursor()
+        return true
     }
 
     /// One catch-up round: pages from the current cursor until `hasMore` is false.
-    private func catchUpPages() async {
-        guard let conversationId else { return }
+    private func catchUpPages() async -> Bool {
+        guard let conversationId else { return false }
 
         catchUpRounds += 1
         var cursor = lastAppliedSeq
@@ -997,10 +1113,11 @@ final class ConversationModel {
                         limit: limit
                     )
                 }
+                guard !Task.isCancelled else { return false }
                 apply(page)
                 cursor = page.nextAfterSeq
                 lastAppliedSeq = max(lastAppliedSeq, page.nextAfterSeq)
-                guard page.hasMore else { return }
+                guard page.hasMore else { return true }
 
             } catch FleetAPIError.refused(.invalidCursor, _, _) {
                 // The local cursor is ahead of the server: local corruption, or a restored
@@ -1009,7 +1126,7 @@ final class ConversationModel {
                 // server-side condition this client cannot fix by asking again.
                 guard !didRecoverCursor else {
                     clientDefects.append("catchUp.cursor")
-                    return
+                    return false
                 }
                 didRecoverCursor = true
                 invalidCursorRecoveries += 1
@@ -1019,16 +1136,17 @@ final class ConversationModel {
 
             } catch FleetAPIError.refused(.unsupportedKind, _, _) {
                 clientDefects.append("catchUp.limit")
-                return
+                return false
 
             } catch AccessTokenHolder.Failure.deviceRevoked {
                 connectionState = .revoked
-                return
+                return false
 
             } catch {
-                return
+                return false
             }
         }
+        return false
     }
 
     private func apply(_ page: CatchUpResponse) {

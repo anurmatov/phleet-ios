@@ -86,6 +86,21 @@ final class RequestURLTests: XCTestCase {
         XCTAssertEqual(names, ["afterSeq", "limit"])
     }
 
+    func testHistorySendsOnlyTheBackwardCursorAndLimit() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HistoryURLProtocol.self]
+        let transport = URLSession(configuration: configuration)
+        defer { transport.invalidateAndCancel() }
+        let api = URLSessionFleetAPIClient(session: transport, serviceToken: nil)
+        let page = try await api.history(
+            origin: origin, accessToken: "sample", conversationId: "conversation-1",
+            beforeSeq: 42, limit: 100
+        )
+        XCTAssertEqual(page.nextAfterSeq, 41)
+        XCTAssertTrue(page.hasMore)
+        XCTAssertNil(page.gap)
+    }
+
     func testAChatRequestCarriesTheTokenAndTheProxysServiceTokenInHeadersOnly() throws {
         let url = try URLSessionFleetAPIClient.routeURL(origin: origin, path: "/v1/conversations")
         let request = URLSessionFleetAPIClient.request(
@@ -127,5 +142,28 @@ final class RequestURLTests: XCTestCase {
         let nested = URL(string: "https://server.invalid/fleet/")!
         let url = try URLSessionFleetAPIClient.routeURL(origin: nested, path: "/v1/session")
         XCTAssertEqual(url.path, "/fleet/v1/session")
+    }
+}
+
+private final class HistoryURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        let url = request.url!
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer sample")
+        XCTAssertEqual(url.path, "/v1/conversations/conversation-1/events")
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems, [
+            URLQueryItem(name: "beforeSeq", value: "42"), URLQueryItem(name: "limit", value: "100")
+        ])
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(
+            #"{"protocol":"fleet.conversation.v1","events":[],"gap":null,"nextAfterSeq":41,"hasMore":true}"#.utf8
+        ))
+        client?.urlProtocolDidFinishLoading(self)
     }
 }

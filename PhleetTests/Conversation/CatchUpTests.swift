@@ -122,19 +122,98 @@ final class CatchUpTests: XCTestCase {
         )
     }
 
-    func testTheStreamAttachesAtTheLiveTailFloorAndCatchUpDoesNot() async {
-        // The exact regression: a conversation at seq 900 with a client that has processed 10.
+    func testAnInterruptedInitialReadKeepsItsSnapshotAndCatchesUpAcrossARefreshedFloor() async {
         let api = FakeFleetAPI()
-        api.openResults = [.success(open(nextSeq: 900))]
-        api.catchUpResults = [.success(page(nextAfterSeq: 10))]
-        let stream = FakeConversationStream(scripts: [closingScript(nextSeq: 900)])
+        api.openResults = [.success(open(nextSeq: 900)), .success(open(nextSeq: 904))]
+        api.historyResults = [
+            .failure(FleetAPIError.transport("interrupted")),
+            .success(page(events: [TestEvent.text("snapshot", seq: 899, text: "snapshot")], nextAfterSeq: 899))
+        ]
+        api.catchUpResults = [
+            .success(page(events: [TestEvent.text("later", seq: 903, text: "later")], nextAfterSeq: 903))
+        ]
+        let stream = FakeConversationStream(scripts: [closingScript(nextSeq: 904), closingScript(nextSeq: 904)])
         let model = makeModel(api: api, stream: stream)
 
         _ = await model.runOnce()
+        XCTAssertTrue(stream.attaches.isEmpty)
+        XCTAssertTrue(api.catchUpCursors.isEmpty)
+        _ = await model.runOnce()
+        _ = await model.runOnce()
 
-        XCTAssertEqual(stream.attachFloors, [899])
-        XCTAssertEqual(api.catchUpCursors, [0])
-        XCTAssertNotEqual(stream.attachFloors.first, api.catchUpCursors.first)
+        XCTAssertEqual(api.historyCursors, [900, 900])
+        XCTAssertEqual(stream.attachFloors, [903, 903])
+        XCTAssertEqual(api.catchUpCursors, [899, 903])
+        XCTAssertEqual(model.machine.orderedRecords.map(\.id), ["snapshot", "later"])
+    }
+
+    func testFailedForwardReadReconnectsWithoutSkippingBufferedEvents() async {
+        let api = FakeFleetAPI()
+        api.openResults = [.success(open(nextSeq: 904)), .success(open(nextSeq: 905))]
+        // The first open sees an earlier snapshot; its forward read fails on the later attach.
+        api.openResults.insert(.success(open(nextSeq: 900)), at: 0)
+        let intervening = (900...904).map { (seq: Int) in
+            TestEvent.text("s-\(seq)", seq: seq, text: "Event \(seq)")
+        }
+        api.historyResults = [
+            .failure(FleetAPIError.transport("snapshot read interrupted")),
+            .success(page(nextAfterSeq: 899))
+        ]
+        api.catchUpResults = [
+            .failure(FleetAPIError.transport("forward read interrupted")),
+            .success(page(events: intervening, nextAfterSeq: 904))
+        ]
+        let stream = FakeConversationStream(scripts: [
+            [.hello(FakeConversationStream.hello(nextSeq: 904))],
+            closingScript([intervening[4]], nextSeq: 905)
+        ])
+        stream.finishesAfterScript = false
+        let model = makeModel(api: api, stream: stream)
+        api.onCatchUp = { _ in
+            stream.push([.event(intervening[4])])
+        }
+
+        let snapshotRetry = await model.runOnce()
+        XCTAssertEqual(snapshotRetry, .retry)
+        let forwardRetry = await model.runOnce()
+        XCTAssertEqual(forwardRetry, .retry, "a failed read must leave even an open socket")
+        XCTAssertEqual(model.lastAppliedSeq, 899)
+        XCTAssertTrue(model.machine.orderedRecords.isEmpty)
+        stream.finishesAfterScript = true
+        _ = await model.runOnce()
+
+        XCTAssertEqual(stream.attachFloors, [903, 904])
+        XCTAssertEqual(api.catchUpCursors, [899, 899])
+        XCTAssertEqual(model.lastAppliedSeq, 904)
+        XCTAssertEqual(model.machine.orderedRecords.map(\.id), (900...904).map { "s-\($0)" })
+    }
+
+    func testTailPageRestoresRunningTurnAndPrependFillsItsOriginalRow() async {
+        let api = FakeFleetAPI()
+        api.openResults = [.success(open(nextSeq: 901))]
+        let interim = ConversationEvent(
+            eventId: "interim-900", seq: 900, kind: .turnMessage,
+            identity: TestEvent.identity(submissionId: "running"),
+            payload: .turnMessage(TurnMessagePayload(text: "Working on it.", truncated: nil))
+        )
+        api.historyResults = [
+            .success(page(events: [TestEvent.progress("running", seq: 899), interim],
+                          nextAfterSeq: 900, hasMore: true)),
+            .success(page(events: [TestEvent.text("running", seq: 897, text: "Please check."),
+                                   TestEvent.started("running", seq: 898)], nextAfterSeq: 898))
+        ]
+        let stream = FakeConversationStream(scripts: [closingScript(nextSeq: 901)])
+        let model = makeModel(api: api, stream: stream)
+        _ = await model.runOnce()
+
+        XCTAssertTrue(model.canStop)
+        XCTAssertEqual(model.machine.record("running")?.interim.map(\.text), ["Working on it."])
+        await model.loadOlderHistory()
+
+        XCTAssertTrue(model.canStop)
+        XCTAssertEqual(model.machine.entries, [.submission("running")])
+        XCTAssertEqual(model.machine.record("running")?.text, "Please check.")
+        XCTAssertEqual(model.machine.record("running")?.interim.map(\.text), ["Working on it."])
     }
 
     func testAFreshConversationAttachesAtZeroWithoutUnderflow() async {
@@ -235,19 +314,16 @@ final class CatchUpTests: XCTestCase {
             ]
         }
         let nextSeq = history.count + 1
-        let pages = stride(from: 0, to: history.count, by: 100).map { start in
-            let events = Array(history[start..<min(start + 100, history.count)])
-            return Result<CatchUpResponse, Error>.success(page(
-                events: events,
-                nextAfterSeq: events.last!.seq!,
-                hasMore: start + 100 < history.count
-            ))
-        }
-
         let api = FakeFleetAPI()
         api.openResults = [.success(open(nextSeq: nextSeq, retainedFloorSeq: 1))]
-        api.catchUpResults = pages
-        // The live tail repeats the newest events catch-up also returns, then one new message.
+        api.historyResults = [
+            .success(page(events: Array(history.suffix(100)), nextAfterSeq: 320, hasMore: true)),
+            .success(page(events: Array(history[120..<220]) + [history[219], history[220]],
+                          nextAfterSeq: 220, hasMore: true)),
+            .success(page(events: Array(history[20..<120]), nextAfterSeq: 120, hasMore: true)),
+            .success(page(events: Array(history.prefix(20)), nextAfterSeq: 20))
+        ]
+        api.catchUpResults = [.success(page(nextAfterSeq: 320))]
         let live = Array(history.suffix(6)) + [
             TestEvent.text("durable-live", seq: nextSeq, text: "Said while reading")
         ]
@@ -260,7 +336,16 @@ final class CatchUpTests: XCTestCase {
 
         XCTAssertEqual(stream.attachFloors, [nextSeq - 1], "the live-tail floor, not a history cursor")
         XCTAssertEqual(stream.attaches.count, 1, "no reconnect loop")
-        XCTAssertEqual(api.catchUpCursors, [0, 100, 200, 300])
+        XCTAssertEqual(api.catchUpCursors, [320])
+        XCTAssertEqual(api.historyCursors, [321])
+        XCTAssertTrue(api.calls.contains(.history(conversationId: "conversation-1", beforeSeq: 321, limit: 100)))
+        XCTAssertEqual(model.machine.orderedRecords.first?.id, "durable-55")
+        let announcements = model.machine.pendingAnnouncements
+        for _ in 0..<4 { await model.loadOlderHistory() }
+        XCTAssertEqual(api.historyCursors, [321, 221, 121, 21])
+        XCTAssertFalse(model.hasOlderHistory)
+        XCTAssertEqual(model.lastAppliedSeq, 321)
+        XCTAssertEqual(model.machine.pendingAnnouncements, announcements)
         let records = model.machine.orderedRecords
         XCTAssertEqual(records.map(\.id), (0..<count).map { "durable-\($0)" } + ["durable-live"])
         XCTAssertEqual(
@@ -517,7 +602,7 @@ final class CatchUpTests: XCTestCase {
 
         _ = await model.runOnce()
 
-        XCTAssertEqual(api.catchUpCursors, [0, 19])
+        XCTAssertEqual(api.catchUpCursors, [899, 19])
         XCTAssertEqual(model.invalidCursorRecoveries, 1, "never a silent continuation")
     }
 
@@ -854,6 +939,36 @@ final class CatchUpTests: XCTestCase {
 
         XCTAssertEqual(stream.attachFloors, [899, 1199])
         XCTAssertNotEqual(stream.attachFloors[0], stream.attachFloors[1])
+    }
+
+    func testSupersededCloseWinsOverDelayedCatchUpFailure() async {
+        await assertCloseWinsOverDelayedCatchUpFailure(code: 4409, expected: .superseded)
+    }
+
+    func testForbiddenCloseWinsOverDelayedCatchUpFailure() async {
+        await assertCloseWinsOverDelayedCatchUpFailure(code: 4403, expected: .notPermitted)
+    }
+
+    private func assertCloseWinsOverDelayedCatchUpFailure(
+        code: Int, expected: ConversationModel.ConnectionState
+    ) async {
+        let api = FakeFleetAPI()
+        api.catchUpResults = [
+            .failure(FleetAPIError.transport("read interrupted")),
+            .success(page(nextAfterSeq: 0))
+        ]
+        // A second attach terminates even if the regression is present.
+        let stream = FakeConversationStream(scripts: [[.hello(FakeConversationStream.hello())]])
+        stream.finishesAfterScript = false
+        let model = makeModel(api: api, stream: stream)
+        api.onCatchUp = { _ in stream.push([.closed(code: code, reason: nil)], finishing: true) }
+        api.catchUpGate = { [weak model] in model?.lastCloseAction != nil }
+
+        await model.run()
+
+        XCTAssertEqual(api.catchUpCursors, [0])
+        XCTAssertEqual(stream.attaches.count, 1)
+        XCTAssertEqual(model.connectionState, expected)
     }
 
     func testA4409DisarmsAndPerformsNoFurtherAttempts() async {

@@ -12,6 +12,7 @@ final class FakeFleetAPI: FleetAPIClient {
         case mintToken(deviceId: String, deviceSecret: String)
         case session
         case openConversation(externalRef: String, agent: String, clientInstanceId: String)
+        case history(conversationId: String, beforeSeq: Int, limit: Int)
         case catchUp(conversationId: String, afterSeq: Int, limit: Int)
         case submit(
             conversationId: String,
@@ -73,11 +74,12 @@ final class FakeFleetAPI: FleetAPIClient {
     var openResults: [Result<OpenConversationResponse, Error>] = [
         .success(OpenConversationResponse(
             conversationId: "conversation-1",
-            nextSeq: 41,
+            nextSeq: 1,
             retainedFloorSeq: 12,
             protocolVersion: ProtocolVersion.current
         ))
     ]
+    var historyResults: [Result<CatchUpResponse, Error>] = []
     var catchUpResults: [Result<CatchUpResponse, Error>] = [
         .success(CatchUpResponse(
             events: [],
@@ -132,6 +134,13 @@ final class FakeFleetAPI: FleetAPIClient {
     private(set) var reservedFiles: [(kind: String, contentType: String, fileName: String)] = []
 
     // MARK: - Convenience readers
+
+    var historyCursors: [Int] {
+        calls.compactMap {
+            if case .history(_, let beforeSeq, _) = $0 { return beforeSeq }
+            return nil
+        }
+    }
 
     var catchUpCursors: [Int] {
         calls.compactMap {
@@ -213,6 +222,24 @@ final class FakeFleetAPI: FleetAPIClient {
             )
             accessTokensPresented.append(accessToken)
             return try Self.next(&openResults)
+        }
+    }
+
+    func history(
+        origin: URL,
+        accessToken: String,
+        conversationId: String,
+        beforeSeq: Int,
+        limit: Int
+    ) async throws -> CatchUpResponse {
+        try lock.withLock {
+            calls.append(.history(conversationId: conversationId, beforeSeq: beforeSeq, limit: limit))
+            accessTokensPresented.append(accessToken)
+            if !historyResults.isEmpty { return try Self.next(&historyResults) }
+            return CatchUpResponse(
+                events: [], nextAfterSeq: beforeSeq - 1, hasMore: false,
+                protocolVersion: ProtocolVersion.current
+            )
         }
     }
 

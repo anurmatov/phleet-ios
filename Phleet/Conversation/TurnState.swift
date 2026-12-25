@@ -270,6 +270,41 @@ struct TurnStateMachine: Equatable, Sendable {
     /// explicit "Send again" on that row still finds the message it sent.
     private var localIdByDurableId: [String: String] = [:]
 
+    private enum Action: Equatable, Sendable {
+        case event(ConversationEvent)
+        case gap(String)
+        case echo(String, String, [AttachmentDescriptor], String?)
+        case receipt(String, Int?)
+    }
+
+    private var actions: [Action] = []
+
+    /// Replay from the new prefix so a turn split by the page boundary is reduced in order.
+    /// Keeping echoes and receipts in that order also preserves sends made during the fetch.
+    mutating func prependHistory(_ events: [ConversationEvent]) {
+        let ordered = events.map(Action.event) + actions
+        var rebuilt = TurnStateMachine()
+        for action in ordered {
+            switch action {
+            case .event(let event):
+                rebuilt.apply(event)
+            case .gap(let id):
+                rebuilt.appendHistoryGap(id: id)
+            case .echo(let id, let text, let attachments, let replyTo):
+                rebuilt.registerLocalSubmission(
+                    id: id, text: text, attachments: attachments, replyToEventId: replyTo
+                )
+            case .receipt(let id, let seq):
+                rebuilt.reconcileReceipt(localSubmissionId: id, acceptedSeq: seq)
+            }
+        }
+        // History loading must not re-announce terminals or acknowledge a current stop.
+        rebuilt.pendingAnnouncements = pendingAnnouncements
+        rebuilt.controlAckCount = controlAckCount
+        rebuilt.lastControlAck = lastControlAck
+        self = rebuilt
+    }
+
     init() {}
 
     var ignoredEventCount: Int { ignoredEventKinds.count }
@@ -296,6 +331,7 @@ struct TurnStateMachine: Equatable, Sendable {
         attachments: [AttachmentDescriptor] = [],
         replyToEventId: String? = nil
     ) {
+        actions.append(.echo(id, text, attachments, replyToEventId))
         if records[id] == nil {
             localEchoIds.insert(id)
         }
@@ -362,6 +398,7 @@ struct TurnStateMachine: Equatable, Sendable {
     /// A `202` carries no `acceptedSeq`: the submission was already durable, so the echo is
     /// retired and the transcript's own row stands. No seq is invented for it.
     mutating func reconcileReceipt(localSubmissionId localId: String, acceptedSeq: Int?) {
+        actions.append(.receipt(localId, acceptedSeq))
         guard let acceptedSeq else {
             retireLocalEcho(localId)
             return
@@ -386,8 +423,8 @@ struct TurnStateMachine: Equatable, Sendable {
     /// shown. Dropping either is silent history loss, which is the one failure the person on the
     /// other end cannot detect.
     mutating func appendHistoryGap(id: String) {
-        guard !appliedEventIds.contains(id) else { return }
-        appliedEventIds.insert(id)
+        guard appliedEventIds.insert(id).inserted else { return }
+        actions.append(.gap(id))
         entries.append(.systemLine(SystemLine(id: id, kind: .replayGap, text: "")))
     }
 
@@ -402,8 +439,8 @@ struct TurnStateMachine: Equatable, Sendable {
     ///   because `conversation.replay_gap` carries `seq: null`.
     @discardableResult
     mutating func apply(_ event: ConversationEvent) -> Bool {
-        guard !appliedEventIds.contains(event.eventId) else { return false }
-        appliedEventIds.insert(event.eventId)
+        guard appliedEventIds.insert(event.eventId).inserted else { return false }
+        actions.append(.event(event))
 
         guard event.kind.isRendered else {
             ignoredEventKinds.append(event.kind.rawValue)
@@ -426,6 +463,7 @@ struct TurnStateMachine: Equatable, Sendable {
         case .turnStarted:
             applyTurnStarted(event: event)
         case .turnProgress(let payload):
+            restoreRunningRecord(named: event.identity.submissionId)
             activity = TurnActivity(
                 submissionId: event.identity.submissionId ?? hostSubmissionId,
                 activity: payload.activity,
@@ -601,13 +639,22 @@ struct TurnStateMachine: Equatable, Sendable {
         trail = []
     }
 
+    /// A named progress or interim event is first-hand evidence of a running turn.
+    /// History may start after its submission and start events.
+    private mutating func restoreRunningRecord(named id: String?) {
+        guard let id, !id.isEmpty, records[id] == nil else { return }
+        ensureRecord(id)
+        records[id]?.state = .working
+        hostSubmissionId = id
+    }
+
     /// Puts what the agent wrote mid-turn on the row of the message it is answering.
     ///
     /// Not a terminal and not the answer: the row's state is untouched, and the turn is still
     /// running until its own terminal says otherwise. Text that is empty once trimmed is nothing
-    /// to show. A turn this device never saw start has no row to put it on, and it is counted
-    /// and ignored rather than given an invented one.
+    /// to show. A named turn can be restored even if its start was outside the loaded page.
     private mutating func applyTurnMessage(_ payload: TurnMessagePayload, event: ConversationEvent) {
+        restoreRunningRecord(named: event.identity.submissionId)
         guard let id = event.identity.submissionId ?? hostSubmissionId, records[id] != nil,
               !payload.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             ignoredEventKinds.append(event.kind.rawValue)

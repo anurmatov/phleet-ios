@@ -88,6 +88,15 @@ protocol FleetAPIClient {
         limit: Int
     ) async throws -> CatchUpResponse
 
+    /// Newest retained events strictly below the cursor, in ascending order.
+    func history(
+        origin: URL,
+        accessToken: String,
+        conversationId: String,
+        beforeSeq: Int,
+        limit: Int
+    ) async throws -> CatchUpResponse
+
     /// `POST /v1/conversations/{id}/submissions`
     func submit(
         origin: URL,

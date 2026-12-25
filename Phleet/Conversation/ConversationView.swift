@@ -27,9 +27,13 @@ struct ConversationView: View {
     var openAgent: (() -> Void)?
 
     @State private var announcedCount = 0
-    @State private var followLocalSend = false
+    @State private var followsBottom = true
+    @State private var readerIsScrolling = false
+    @State private var transcriptFrame: CGRect?
+    @State private var measuredViewportHeight: CGFloat?
     @State private var scrollRequest = 0
-    private enum TranscriptAnchor: Hashable { case bottom }
+    private static let bottomAnchor = "transcript-bottom"
+    private static let transcriptSpace = "transcript-viewport"
     @State private var pickedItems: [PhotosPickerItem] = []
     @State private var showsPhotoLibrary = false
     @State private var showsCamera = false
@@ -107,89 +111,161 @@ struct ConversationView: View {
     }
 
     private var transcript: some View {
-        ScrollViewReader { proxy in
-            transcriptScroll
-                // Keep the local echo and the reply visible even while the keyboard and
-                // composer resize the viewport. Do not pull someone back from older messages.
-                .onChange(of: [scrollRequest, model.machine.entries.count, model.lastAppliedSeq]) { _, _ in
-                    if followLocalSend { proxy.scrollTo(TranscriptAnchor.bottom, anchor: .bottom) }
-                }
+        GeometryReader { viewport in
+            ScrollViewReader { proxy in
+                transcriptScroll(viewportHeight: viewport.size.height, proxy: proxy)
+                    .onChange(of: [scrollRequest, model.machine.entries.count, model.lastAppliedSeq]) { _, _ in
+                        if followsBottom { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
+                    }
+                    .onChange(of: viewport.size.height) { _, _ in
+                        if followsBottom && composerFocused {
+                            proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                        }
+                    }
+                    .onChange(of: model.machine.entries.first?.id) { old, _ in
+                        guard !followsBottom, let old,
+                              model.machine.entries.contains(where: { $0.id == old }) else { return }
+                        proxy.scrollTo(old, anchor: .top)
+                    }
+            }
         }
     }
 
-    private var transcriptScroll: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+    @ViewBuilder
+    private func transcriptScroll(viewportHeight: CGFloat, proxy: ScrollViewProxy) -> some View {
+        let scroll = ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if model.hasOlderHistory {
+                    Button {
+                        Task { await model.loadOlderHistory() }
+                    } label: {
+                        if model.isLoadingOlderHistory {
+                            ProgressView()
+                        } else {
+                            Text("conversation.history.loadOlder")
+                        }
+                    }
+                    .font(.caption)
+                    .disabled(model.isLoadingOlderHistory)
+                }
                 let days = dayHeaders
                 ForEach(model.machine.entries) { entry in
-                    if let day = days[entry.id] {
-                        dayHeader(day)
-                    }
-                    switch entry {
-                    case .submission(let submissionId):
-                        if let record = model.machine.record(submissionId) {
-                            let running = record.state.ownsProgressIndicator
-                            TranscriptEntryView(
-                                record: record,
-                                activity: model.machine.activity,
-                                images: model.images,
-                                sendAgain: { Task { await model.sendAgain(after: submissionId) } },
-                                quoted: model.machine.quoted(for: record),
-                                agentName: model.agent.displayName,
-                                turnStartedAt: running ? model.machine.turnStartedAt : nil,
-                                trail: running ? model.machine.trail : [],
-                                onReply: { message in
-                                    model.startReply(to: message)
-                                    composerFocused = true
-                                },
-                                speech: speech.tts ? model.speechAudio : nil
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let day = days[entry.id] {
+                            dayHeader(day)
+                        }
+                        switch entry {
+                        case .submission(let submissionId):
+                            if let record = model.machine.record(submissionId) {
+                                let running = record.state.ownsProgressIndicator
+                                TranscriptEntryView(
+                                    record: record,
+                                    activity: model.machine.activity,
+                                    images: model.images,
+                                    sendAgain: { Task { await model.sendAgain(after: submissionId) } },
+                                    quoted: model.machine.quoted(for: record),
+                                    agentName: model.agent.displayName,
+                                    turnStartedAt: running ? model.machine.turnStartedAt : nil,
+                                    trail: running ? model.machine.trail : [],
+                                    onReply: { message in
+                                        model.startReply(to: message)
+                                        composerFocused = true
+                                    },
+                                    speech: speech.tts ? model.speechAudio : nil
+                                )
+                            }
+
+                        case .systemLine(let line):
+                            systemLineView(line)
+
+                        case .recoveredAnswer(let reply):
+                            // Labelled as recovered from an earlier turn: it arrives with no visible
+                            // question attached and reads as a duplicate otherwise.
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("conversation.recovered")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                // Its own elements, for the same reason as every other body: text
+                                // merged into an opaque parent cannot be long-pressed, so it cannot
+                                // be selected. An agent's words, so rendered as Markdown.
+                                MarkdownBlocksView(
+                                    text: reply.text,
+                                    identifier: .conversationReplyBody,
+                                    spokenPrefix: String(localized: "conversation.recovered"),
+                                    copyActionKey: "conversation.copy.reply"
+                                )
+                                SpeechPlaybackButton(reply: reply, speech: speech.tts ? model.speechAudio : nil)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier(
+                                AccessibilityIdentifier.conversationAgentReply.identifier
                             )
                         }
-
-                    case .systemLine(let line):
-                        systemLineView(line)
-
-                    case .recoveredAnswer(let reply):
-                        // Labelled as recovered from an earlier turn: it arrives with no visible
-                        // question attached and reads as a duplicate otherwise.
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("conversation.recovered")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            // Its own elements, for the same reason as every other body: text
-                            // merged into an opaque parent cannot be long-pressed, so it cannot
-                            // be selected. An agent's words, so rendered as Markdown.
-                            MarkdownBlocksView(
-                                text: reply.text,
-                                identifier: .conversationReplyBody,
-                                spokenPrefix: String(localized: "conversation.recovered"),
-                                copyActionKey: "conversation.copy.reply"
-                            )
-                            SpeechPlaybackButton(reply: reply, speech: speech.tts ? model.speechAudio : nil)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier(
-                            AccessibilityIdentifier.conversationAgentReply.identifier
-                        )
                     }
+                    .id(entry.id)
                 }
                 Color.clear.frame(height: 1)
                     .accessibilityHidden(true)
-                    .id(TranscriptAnchor.bottom)
+                    .id(Self.bottomAnchor)
             }
             .padding()
+            // Observe the whole content, not a lazy marker that may be off-screen. Resizing
+            // the composer or appending a reply is not a gesture away from the live tail.
+            .onGeometryChange(for: CGRect.self) { geometry in
+                geometry.frame(in: .named(Self.transcriptSpace))
+            } action: { new in
+                let old = transcriptFrame ?? new
+                let resized = measuredViewportHeight != viewportHeight
+                transcriptFrame = new
+                measuredViewportHeight = viewportHeight
+                let movedIntoHistory: Bool
+                if #available(iOS 18, *) {
+                    movedIntoHistory = readerIsScrolling
+                } else {
+                    movedIntoHistory = !resized
+                }
+                if new.maxY <= viewportHeight + 16 {
+                    followsBottom = true
+                } else if movedIntoHistory, abs(new.height - old.height) < 1,
+                          new.minY > old.minY + 1 {
+                    followsBottom = false
+                } else if followsBottom, abs(new.height - old.height) >= 1 || resized {
+                    // The reply (or resized viewport) is now laid out. A change to the
+                    // transcript model can precede layout, when the tail is still too high.
+                    proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                }
+                if #unavailable(iOS 18) {
+                    if !resized && !followsBottom && new.minY >= -60 && old.minY < -60 {
+                        Task { await model.loadOlderHistory() }
+                    }
+                }
+            }
         }
-        // Keep the platform's initial placement and keyboard behavior.
-        .defaultScrollAnchor(.bottom)
+        .coordinateSpace(name: Self.transcriptSpace)
         .scrollDismissesKeyboard(.interactively)
-        .simultaneousGesture(DragGesture().onChanged { _ in followLocalSend = false })
         // Covers the area below short content, so an early thread with two messages in it
         // dismisses on a tap in the empty space the same way a full one does.
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
         .accessibilityIdentifier(AccessibilityIdentifier.conversationTranscript.identifier)
         .accessibilityLabel(AccessibilityIdentifier.conversationTranscript.localizedLabel)
+        if #available(iOS 18, *) {
+            scroll
+                // A prepend is a size change, not a request to reapply the initial anchor.
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .onScrollPhaseChange { oldPhase, phase, context in
+                    readerIsScrolling = phase == .interacting || phase == .decelerating
+                    // Do not fight momentum by restoring an anchor while the drag is settling.
+                    if phase == .idle, oldPhase == .interacting || oldPhase == .decelerating,
+                       !followsBottom,
+                       context.geometry.visibleRect.minY <= 60 {
+                        Task { await model.loadOlderHistory() }
+                    }
+                }
+        } else {
+            scroll.defaultScrollAnchor(.bottom)
+        }
     }
 
     /// Where a new day begins in the thread: the first message of each day, by the row it is on.
@@ -703,7 +779,6 @@ struct ConversationView: View {
             // what an unconditional set would do to someone who had just tapped outside.
             let wasFocused = composerFocused
             let agentName = model.agent.agentName
-            followLocalSend = true
             scrollRequest += 1
             let outgoing = appEnvironment.takeDraft(for: agentName)
             if wasFocused {

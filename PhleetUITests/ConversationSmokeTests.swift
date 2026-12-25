@@ -193,19 +193,13 @@ final class ConversationSmokeTests: XCTestCase {
             throw XCTSkip("no software keyboard on this simulator")
         }
 
-        element(in: app, .conversationSend).tap()
-        XCTAssertTrue(
-            element(in: app, .conversationAgentReply).waitForExistence(timeout: 30),
-            "the long reply never rendered"
-        )
-
         let transcript = element(in: app, .conversationTranscript)
         transcript
             .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
             .press(
                 forDuration: 0.1,
-                thenDragTo: transcript.coordinate(
-                    withNormalizedOffset: CGVector(dx: 0.5, dy: 1.4)
+                thenDragTo: keyboard.coordinate(
+                    withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)
                 )
             )
 
@@ -279,7 +273,7 @@ final class ConversationSmokeTests: XCTestCase {
     /// History as a fresh install reads it from a server that keeps the person's words: their
     /// message, selectable and exactly as typed; a reply whose question is older than the server
     /// keeps, under a plain statement that its text is unavailable; a message sent with no text;
-    /// and the separator for what was pruned. Opened, reopened, and read again by a new process
+    /// but no forward replay gap. Opened, reopened, and read again by a new process
     /// with nothing local — and on none of those visits is anything sent.
     ///
     /// Scripted, so this is the app reading synthetic events, not a check against a real server.
@@ -381,14 +375,8 @@ final class ConversationSmokeTests: XCTestCase {
             line: line
         )
 
-        // The separator sits above everything; bring the top into view before asking for it.
-        element(in: app, .conversationTranscript).swipeDown()
-        XCTAssertTrue(
-            element(in: app, .conversationReplayGap).waitForExistence(timeout: 5),
-            "\(visit): the separator for pruned history is missing",
-            file: file,
-            line: line
-        )
+        // A backwards page never carries a forward replay gap.
+        XCTAssertFalse(element(in: app, .conversationReplayGap).exists, file: file, line: line)
 
         // The scripted backend answers every submission with this. Its absence is how a UI test
         // can see that reading history sent nothing.
@@ -453,6 +441,33 @@ final class ConversationSmokeTests: XCTestCase {
             )
         }
         XCTAssertTrue(liveReply.isHittable, "sending did not keep the newest entry visible")
+    }
+
+    func testOlderHistoryAndIncomingReplyKeepTheReaderInHistory() throws {
+        let app = launchAndOpenTheThread(extraArguments: [LaunchArguments.tallTranscript])
+        let newest = seededReply(29, in: app)
+        let boundary = seededReply(22, in: app)
+        let older = seededReply(21, in: app)
+        XCTAssertTrue(newest.waitForExistence(timeout: 30))
+        XCTAssertTrue(newest.isHittable)
+        XCTAssertFalse(older.exists)
+
+        let transcript = element(in: app, .conversationTranscript)
+        for _ in 0..<8 where !older.exists { transcript.swipeDown(velocity: .slow) }
+        XCTAssertTrue(older.exists, "scrolling near the top should load the previous page")
+        XCTAssertTrue(boundary.isHittable, "prepending history should keep the boundary visible")
+
+        let composer = element(in: app, .conversationComposer)
+        composer.tap()
+        composer.typeText("reply while reading history")
+        element(in: app, .conversationSend).tap()
+        let live = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Scripted reply.")
+        ).firstMatch
+        XCTAssertTrue(boundary.isHittable, "the live turn must not pull the reader to the bottom")
+        XCTAssertFalse(live.isHittable)
+        for _ in 0..<6 where !live.isHittable { transcript.swipeUp() }
+        XCTAssertTrue(live.isHittable, "the live reply was appended to the tail")
     }
 
     private func seededReply(_ index: Int, in app: XCUIApplication) -> XCUIElement {

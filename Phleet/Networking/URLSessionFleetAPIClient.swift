@@ -137,13 +137,37 @@ final class URLSessionFleetAPIClient: FleetAPIClient {
         afterSeq: Int,
         limit: Int
     ) async throws -> CatchUpResponse {
+        try await events(
+            origin: origin, accessToken: accessToken, conversationId: conversationId,
+            cursor: URLQueryItem(name: "afterSeq", value: String(afterSeq)), limit: limit
+        )
+    }
+
+    func history(
+        origin: URL,
+        accessToken: String,
+        conversationId: String,
+        beforeSeq: Int,
+        limit: Int
+    ) async throws -> CatchUpResponse {
+        try await events(
+            origin: origin, accessToken: accessToken, conversationId: conversationId,
+            cursor: URLQueryItem(name: "beforeSeq", value: String(beforeSeq)), limit: limit
+        )
+    }
+
+    private func events(
+        origin: URL,
+        accessToken: String,
+        conversationId: String,
+        cursor: URLQueryItem,
+        limit: Int
+    ) async throws -> CatchUpResponse {
         let target = try Self.routeURL(
             origin: origin,
             path: "/v1/conversations/" + escaped(conversationId) + "/events",
             query: [
-                // Sent explicitly rather than omitted: the server parses an absent `afterSeq` to
-                // the same value, and an explicit one makes the request self-describing in a log.
-                URLQueryItem(name: "afterSeq", value: String(afterSeq)),
+                cursor,
                 URLQueryItem(name: "limit", value: String(limit))
             ]
         )
