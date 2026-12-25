@@ -156,6 +156,29 @@ final class URLSessionFleetAPIClient: FleetAPIClient {
         )
     }
 
+    func window(
+        origin: URL, accessToken: String, conversationId: String, aroundSeq: Int, limit: Int
+    ) async throws -> CatchUpResponse {
+        try await events(
+            origin: origin, accessToken: accessToken, conversationId: conversationId,
+            cursor: URLQueryItem(name: "aroundSeq", value: String(aroundSeq)), limit: limit
+        )
+    }
+
+    func searchConversation(
+        origin: URL, accessToken: String, conversationId: String, query: String,
+        beforeSeq: Int?, limit: Int
+    ) async throws -> ConversationSearchResponse {
+        var items = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: String(limit))]
+        if let beforeSeq { items.append(URLQueryItem(name: "beforeSeq", value: String(beforeSeq))) }
+        let url = try Self.routeURL(
+            origin: origin, path: "/v1/conversations/" + escaped(conversationId) + "/search", query: items
+        )
+        return try await perform(Self.request(
+            url: url, method: "GET", accessToken: accessToken, serviceToken: serviceToken
+        ))
+    }
+
     private func events(
         origin: URL,
         accessToken: String,
@@ -434,6 +457,8 @@ final class URLSessionFleetAPIClient: FleetAPIClient {
         }
         components.path = base + path
         components.queryItems = query.isEmpty ? nil : query
+        // URLComponents leaves "+" literal, but the server reads it as a space in a query.
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
 
         guard let built = components.url else {
             throw FleetAPIError.transport("malformed request URL")

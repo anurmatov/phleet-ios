@@ -225,6 +225,28 @@ final class FakeFleetAPI: FleetAPIClient {
         }
     }
 
+    var searchResults: [ConversationSearchResponse] = []
+    var onWindow: ((Int) async throws -> CatchUpResponse)?
+    var onSearch: ((String, Int?) async throws -> ConversationSearchResponse)?
+
+    func searchConversation(
+        origin: URL, accessToken: String, conversationId: String, query: String,
+        beforeSeq: Int?, limit: Int
+    ) async throws -> ConversationSearchResponse {
+        if let onSearch { return try await onSearch(query, beforeSeq) }
+        return lock.withLock {
+            if !searchResults.isEmpty { return searchResults.removeFirst() }
+            return ConversationSearchResponse(protocolVersion: nil, matches: [], hasMore: false)
+        }
+    }
+
+    func window(
+        origin: URL, accessToken: String, conversationId: String, aroundSeq: Int, limit: Int
+    ) async throws -> CatchUpResponse {
+        guard let onWindow else { throw FleetAPIError.unexpectedStatus(404) }
+        return try await onWindow(aroundSeq)
+    }
+
     func history(
         origin: URL,
         accessToken: String,

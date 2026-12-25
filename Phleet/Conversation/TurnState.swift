@@ -279,6 +279,23 @@ struct TurnStateMachine: Equatable, Sendable {
 
     private var actions: [Action] = []
 
+    var firstEventSeq: Int? {
+        for action in actions {
+            if case .event(let event) = action, let seq = event.seq { return seq }
+        }
+        return nil
+    }
+
+    func containsSearchEvent(_ eventID: String) -> Bool {
+        records.values.contains {
+            $0.textEventId == eventID || $0.reply?.id == eventID
+                || $0.interim.contains(where: { $0.id == eventID })
+        } || entries.contains {
+            if case .recoveredAnswer(let reply) = $0 { return reply.id == eventID }
+            return false
+        }
+    }
+
     /// Replay from the new prefix so a turn split by the page boundary is reduced in order.
     /// Keeping echoes and receipts in that order also preserves sends made during the fetch.
     mutating func prependHistory(_ events: [ConversationEvent]) {

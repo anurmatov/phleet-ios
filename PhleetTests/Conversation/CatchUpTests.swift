@@ -83,6 +83,196 @@ final class CatchUpTests: XCTestCase {
             + [.closed(code: code, reason: nil)]
     }
 
+    private func searchHit(_ seq: Int) -> ConversationSearchMatch {
+        let event = TestEvent.text("search-\(seq)", seq: seq, text: "Match")
+        return ConversationSearchMatch(
+            seq: seq, eventId: event.eventId, kind: "submission.text", emittedAt: nil, snippet: "Match"
+        )
+    }
+
+    func testDetachedSearchPagesWithoutMovingLiveCursor() async {
+        let api = FakeFleetAPI()
+        api.openResults = [.success(open(nextSeq: 901))]
+        api.historyResults = [
+            .success(page(events: [TestEvent.text("live", seq: 900, text: "Live")], nextAfterSeq: 900)),
+            .success(page(events: [TestEvent.text("earlier", seq: 49, text: "Earlier")], nextAfterSeq: 49))
+        ]
+        api.searchResults = [ConversationSearchResponse(protocolVersion: nil, matches: [searchHit(50)], hasMore: false)]
+        api.onWindow = { seq in
+            XCTAssertEqual(seq, 50)
+            return CatchUpResponse(
+                events: [TestEvent.text("search-50", seq: 50, text: "Match")],
+                nextAfterSeq: 50, hasMore: true, hasOlder: true, hasNewer: true
+            )
+        }
+        api.catchUpResults = [
+            .success(page(nextAfterSeq: 900)),
+            .success(page(events: [TestEvent.text("middle", seq: 51, text: "Middle")],
+                          nextAfterSeq: 51, hasMore: true)),
+            .success(page(events: [TestEvent.text("live", seq: 900, text: "Live")], nextAfterSeq: 900))
+        ]
+        let stream = FakeConversationStream(scripts: [[.hello(FakeConversationStream.hello())]])
+        stream.finishesAfterScript = false
+        let attached = expectation(description: "stream attached")
+        stream.onAttach = { _ in attached.fulfill() }
+        let model = makeModel(api: api, stream: stream)
+        let connection = Task { await model.runOnce() }
+        await fulfillment(of: [attached], timeout: 2)
+
+        model.searchMessages("Match")
+        await model.searchTask?.value
+        XCTAssertEqual(model.highlightedEventID, searchHit(50).eventId)
+        XCTAssertEqual(model.displayedTranscript.orderedRecords.map(\.id), ["search-50"])
+        stream.push([.event(TestEvent.text("background", seq: 901, text: "Arrived in the background"))],
+                    finishing: true)
+        _ = await connection.value
+        XCTAssertEqual(model.lastAppliedSeq, 901)
+        XCTAssertEqual(model.displayedTranscript.orderedRecords.map(\.id), ["search-50"])
+        model.pageDetachedHistory(older: true)
+        await model.searchTask?.value
+        XCTAssertEqual(api.historyCursors, [901, 50])
+        XCTAssertEqual(model.displayedTranscript.orderedRecords.map(\.id), ["earlier", "search-50"])
+        model.pageDetachedHistory(older: false)
+        await model.searchTask?.value
+        XCTAssertEqual(model.displayedTranscript.orderedRecords.map(\.id), ["earlier", "search-50", "middle"])
+        model.pageDetachedHistory(older: false)
+        await model.searchTask?.value
+        XCTAssertEqual(api.catchUpCursors, [900, 50, 51])
+        XCTAssertEqual(model.lastAppliedSeq, 901)
+        XCTAssertNil(model.detachedHistory)
+        XCTAssertEqual(model.displayedTranscript.orderedRecords.map(\.id),
+                       ["earlier", "search-50", "middle", "live", "background"])
+    }
+
+    func testDelayedWindowCannotOverrideNewerSearchIntent() async {
+        for action in ["close", "empty", "newer", "latest"] {
+            let api = FakeFleetAPI()
+            api.openResults = [.success(open(nextSeq: 901))]
+            api.historyResults = [.success(page(
+                events: [TestEvent.text("search-900", seq: 900, text: "Live match")], nextAfterSeq: 900
+            ))]
+            api.searchResults = [
+                ConversationSearchResponse(protocolVersion: nil, matches: [searchHit(900), searchHit(50)], hasMore: false),
+                ConversationSearchResponse(protocolVersion: nil, matches: [], hasMore: false)
+            ]
+            let entered = expectation(description: "window started: \(action)")
+            let (release, continuation) = AsyncStream<Void>.makeStream()
+            api.onWindow = { _ in
+                entered.fulfill()
+                // Return a response even when the awaiting request has been cancelled.
+                for await _ in release { break }
+                return CatchUpResponse(
+                    events: [TestEvent.text("search-50", seq: 50, text: "Obsolete")],
+                    nextAfterSeq: 50, hasMore: false
+                )
+            }
+            let model = makeModel(api: api, stream: FakeConversationStream())
+            _ = await model.runOnce()
+            model.searchMessages("Match")
+            await model.searchTask?.value
+            model.moveSearchMatch(by: 1)
+            let obsolete = model.searchTask
+            await fulfillment(of: [entered], timeout: 2)
+            switch action {
+            case "close": model.closeSearch()
+            case "empty": model.searchMessages("no such match")
+            case "newer": model.moveSearchMatch(by: -1)
+            default: model.jumpToLatest()
+            }
+            continuation.finish()
+            await obsolete?.value
+            await model.searchTask?.value
+            XCTAssertNil(model.detachedHistory, action)
+            XCTAssertEqual(model.highlightedEventID, action == "newer" ? searchHit(900).eventId : nil)
+            XCTAssertFalse(model.isSearching)
+        }
+    }
+
+    func testQueuedMatchNavigationCannotStartAfterClosingOrReplacingSearch() async {
+        for replace in [false, true] {
+            let api = FakeFleetAPI()
+            api.openResults = [.success(open(nextSeq: 901))]
+            api.historyResults = [.success(page(
+                events: [TestEvent.text("search-900", seq: 900, text: "Live match")], nextAfterSeq: 900
+            ))]
+            api.searchResults = [
+                ConversationSearchResponse(protocolVersion: nil, matches: [searchHit(900), searchHit(50)], hasMore: false)
+            ]
+            api.onWindow = { _ in
+                XCTFail("Cancelled queued navigation must not start a request")
+                throw FleetAPIError.transport("unexpected window")
+            }
+            let model = makeModel(api: api, stream: FakeConversationStream())
+            _ = await model.runOnce()
+            model.searchMessages("Match")
+            await model.searchTask?.value
+            model.moveSearchMatch(by: 1)
+            let queued = model.searchTask
+            if replace { model.searchMessages("replacement with no results") }
+            else { model.closeSearch() }
+            await queued?.value
+            await model.searchTask?.value
+            XCTAssertNil(model.detachedHistory)
+            XCTAssertNil(model.highlightedEventID)
+            XCTAssertFalse(model.isSearching)
+        }
+    }
+
+    func testPromptAndLongReplyInOneSubmissionAreDistinctSearchTargets() async {
+        let api = FakeFleetAPI()
+        let prompt = TestEvent.text("same", seq: 899, text: "Keyword in prompt")
+        let reply = TestEvent.final("same", seq: 900, text: String(repeating: "Keyword in long reply. ", count: 80))
+        api.openResults = [.success(open(nextSeq: 901))]
+        api.historyResults = [.success(page(events: [prompt, reply], nextAfterSeq: 900))]
+        api.searchResults = [ConversationSearchResponse(
+            protocolVersion: nil,
+            matches: [reply, prompt].map {
+                ConversationSearchMatch(seq: $0.seq ?? 0, eventId: $0.eventId, kind: $0.kind.rawValue,
+                                        emittedAt: nil, snippet: "Keyword")
+            },
+            hasMore: false
+        )]
+        let model = makeModel(api: api, stream: FakeConversationStream())
+        _ = await model.runOnce()
+        model.searchMessages("Keyword")
+        await model.searchTask?.value
+        XCTAssertEqual(model.highlightedEventID, reply.eventId)
+        model.moveSearchMatch(by: 1)
+        await model.searchTask?.value
+        XCTAssertEqual(model.highlightedEventID, prompt.eventId)
+        XCTAssertNil(model.detachedHistory)
+        XCTAssertEqual(model.machine.entries, [.submission("same")])
+    }
+
+    func testCancelledMatchPaginationClearsLoadingState() async {
+        let api = FakeFleetAPI()
+        let first = searchHit(10)
+        let entered = expectation(description: "pagination started")
+        let (release, continuation) = AsyncStream<Void>.makeStream()
+        api.onSearch = { _, before in
+            if before == nil {
+                return ConversationSearchResponse(protocolVersion: nil, matches: [first], hasMore: true)
+            }
+            XCTAssertEqual(before, 10)
+            entered.fulfill()
+            for await _ in release { break }
+            return ConversationSearchResponse(protocolVersion: nil, matches: [], hasMore: false)
+        }
+        let model = makeModel(api: api, stream: FakeConversationStream())
+        _ = await model.runOnce()
+        model.searchMessages("Match")
+        await model.searchTask?.value
+        model.moveSearchMatch(by: 1)
+        let obsolete = model.searchTask
+        await fulfillment(of: [entered], timeout: 2)
+        XCTAssertTrue(model.isSearching)
+        model.jumpToLatest()
+        XCTAssertFalse(model.isSearching)
+        continuation.finish()
+        await obsolete?.value
+        XCTAssertTrue(model.hasOlderMatches, "stale pagination must not replace search state")
+    }
+
     // MARK: - Attach order
 
     func testTheStreamIsAttachedAndHelloReceivedBeforeCatchUpIsIssued() async {

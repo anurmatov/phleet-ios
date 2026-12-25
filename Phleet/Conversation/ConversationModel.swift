@@ -180,6 +180,42 @@ final class ConversationModel {
     private(set) var hasOlderHistory = false
     private(set) var isLoadingOlderHistory = false
 
+    private(set) var searchMatches: [ConversationSearchMatch] = []
+    private(set) var searchIndex: Int?
+    private(set) var hasOlderMatches = false
+    private(set) var isSearching = false
+    private(set) var searchError = false
+    private(set) var submittedQuery: String?
+    private(set) var detachedHistory: DetachedHistory?
+    private(set) var highlightedEventID: String?
+    private(set) var searchScrollRevision = 0
+    @ObservationIgnored private(set) var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var searchGeneration = 0
+
+    struct DetachedHistory {
+        var events: [ConversationEvent]
+        var hasOlder: Bool
+        var hasNewer: Bool
+        var nextAfterSeq: Int
+        var transcript: TurnStateMachine
+
+        init(events: [ConversationEvent], hasOlder: Bool, hasNewer: Bool, nextAfterSeq: Int) {
+            var seen: Set<Int> = []
+            self.events = events.sorted { ($0.seq ?? 0) < ($1.seq ?? 0) }.filter { event in
+                guard let seq = event.seq else { return false }
+                return seen.insert(seq).inserted
+            }
+            self.hasOlder = hasOlder
+            self.hasNewer = hasNewer
+            self.nextAfterSeq = nextAfterSeq
+            var transcript = TurnStateMachine()
+            for event in self.events { transcript.apply(event) }
+            self.transcript = transcript
+        }
+    }
+
+    var displayedTranscript: TurnStateMachine { detachedHistory?.transcript ?? machine }
+
     // MARK: - Stopping
 
     private(set) var stopFailure: StopFailure?
@@ -1055,7 +1091,7 @@ final class ConversationModel {
         defer { isLoadingOlderHistory = false }
         do {
             let page = try await history(conversationId: conversationId, beforeSeq: beforeSeq)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, oldestLoadedSeq == beforeSeq else { return }
             let events = backwardEvents(page, beforeSeq: beforeSeq)
             if let oldest = events.first?.seq {
                 machine.prependHistory(events)
@@ -1164,6 +1200,186 @@ final class ConversationModel {
         guard machine.apply(event) else { return }
         if let seq = event.seq {
             lastAppliedSeq = max(lastAppliedSeq, seq)
+        }
+    }
+}
+
+
+extension ConversationModel {
+    func closeSearch() {
+        jumpToLatest()
+        submittedQuery = nil
+        searchMatches = []
+        searchIndex = nil
+        hasOlderMatches = false
+    }
+
+    func jumpToLatest() {
+        invalidateSearchRequest()
+        detachedHistory = nil
+        focusSearchEvent(nil)
+    }
+
+    func searchMessages(_ text: String) {
+        closeSearch()
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        submittedQuery = query
+        guard query.utf16.count <= 200, let conversationId else {
+            searchError = true
+            return
+        }
+        requestSearch { generation in
+            let page = try await self.fetchMatches(query, conversationId: conversationId, beforeSeq: nil)
+            guard self.isCurrentSearch(generation) else { return }
+            self.searchMatches = page.matches
+            self.hasOlderMatches = page.hasMore && !page.matches.isEmpty
+            if !page.matches.isEmpty {
+                try await self.showMatch(at: 0, generation: generation, conversationId: conversationId)
+            }
+        }
+    }
+
+    func moveSearchMatch(by offset: Int) {
+        guard let conversationId else { return }
+        let index = (searchIndex ?? -1) + offset
+        if searchMatches.indices.contains(index) {
+            requestSearch { generation in
+                try await self.showMatch(at: index, generation: generation, conversationId: conversationId)
+            }
+        } else if offset > 0, !isSearching, hasOlderMatches,
+                  let query = submittedQuery, let before = searchMatches.last?.seq {
+            requestSearch { generation in
+                let page = try await self.fetchMatches(query, conversationId: conversationId, beforeSeq: before)
+                guard self.isCurrentSearch(generation) else { return }
+                let older = page.matches.filter { $0.seq < before }
+                self.hasOlderMatches = page.hasMore && !older.isEmpty
+                self.searchMatches += older
+                if self.searchMatches.indices.contains(index) {
+                    try await self.showMatch(at: index, generation: generation, conversationId: conversationId)
+                }
+            }
+        }
+    }
+
+    func pageDetachedHistory(older: Bool) {
+        guard !isSearching, let history = detachedHistory, let conversationId,
+              older ? history.hasOlder : history.hasNewer else { return }
+        requestSearch { generation in
+            let page: CatchUpResponse
+            if older, let before = history.events.first?.seq {
+                page = try await self.history(conversationId: conversationId, beforeSeq: before)
+            } else {
+                page = try await self.tokens.authorized { token in
+                    try await self.api.catchUp(
+                        origin: self.origin, accessToken: token, conversationId: conversationId,
+                        afterSeq: history.nextAfterSeq, limit: min(100, max(1, self.limits.catchUpLimitMax))
+                    )
+                }
+            }
+            guard self.isCurrentSearch(generation) else { return }
+            if !older && page.gap != nil {
+                // Retention removed the bridge. Do not present disjoint history as continuous.
+                self.searchError = true
+                return
+            }
+            let updated = DetachedHistory(
+                events: older ? page.events + history.events : history.events + page.events,
+                hasOlder: older ? page.hasMore && !page.events.isEmpty : history.hasOlder,
+                hasNewer: older ? history.hasNewer : page.hasMore && !page.events.isEmpty,
+                nextAfterSeq: older ? history.nextAfterSeq : page.nextAfterSeq
+            )
+            if !older, let liveFirst = self.machine.firstEventSeq, updated.nextAfterSeq >= liveFirst {
+                let prefix = updated.events.filter { ($0.seq ?? liveFirst) < liveFirst }
+                if let oldest = prefix.first?.seq {
+                    self.machine.prependHistory(prefix)
+                    self.oldestLoadedSeq = oldest
+                    self.hasOlderHistory = updated.hasOlder
+                }
+                self.detachedHistory = nil
+            } else {
+                self.detachedHistory = updated
+            }
+            if !older, let event = page.events.first(where: {
+                self.displayedTranscript.containsSearchEvent($0.eventId)
+            }) {
+                self.focusSearchEvent(event.eventId)
+            }
+        }
+    }
+
+    private func showMatch(at index: Int, generation: Int, conversationId: String) async throws {
+        guard isCurrentSearch(generation), searchMatches.indices.contains(index) else { return }
+        searchIndex = index
+        let match = searchMatches[index]
+        if machine.containsSearchEvent(match.eventId) {
+            detachedHistory = nil
+            focusSearchEvent(match.eventId)
+        } else if detachedHistory?.transcript.containsSearchEvent(match.eventId) == true {
+            focusSearchEvent(match.eventId)
+        } else {
+            let page = try await tokens.authorized { token in
+                try await api.window(
+                    origin: origin, accessToken: token, conversationId: conversationId,
+                    aroundSeq: match.seq, limit: min(100, max(1, limits.catchUpLimitMax))
+                )
+            }
+            guard isCurrentSearch(generation) else { return }
+            let window = DetachedHistory(
+                events: page.events, hasOlder: page.hasOlder == true, hasNewer: page.hasNewer == true,
+                nextAfterSeq: page.nextAfterSeq
+            )
+            guard window.transcript.containsSearchEvent(match.eventId) else {
+                searchError = true
+                return
+            }
+            detachedHistory = window
+            focusSearchEvent(match.eventId)
+        }
+    }
+
+    private func fetchMatches(_ query: String, conversationId: String, beforeSeq: Int?) async throws
+        -> ConversationSearchResponse {
+        try await tokens.authorized { token in
+            try await api.searchConversation(
+                origin: origin, accessToken: token, conversationId: conversationId,
+                query: query, beforeSeq: beforeSeq, limit: 20
+            )
+        }
+    }
+
+    private func focusSearchEvent(_ eventID: String?) {
+        highlightedEventID = eventID
+        searchScrollRevision += 1
+    }
+
+    private func invalidateSearchRequest() {
+        searchGeneration += 1
+        searchTask?.cancel()
+        searchTask = nil
+        isSearching = false
+        searchError = false
+    }
+
+    private func isCurrentSearch(_ generation: Int) -> Bool {
+        generation == searchGeneration && !Task.isCancelled
+    }
+
+    private func requestSearch(_ operation: @escaping @MainActor (Int) async throws -> Void) {
+        invalidateSearchRequest()
+        let generation = searchGeneration
+        isSearching = true
+        searchTask = Task {
+            guard isCurrentSearch(generation) else { return }
+            do {
+                try await operation(generation)
+            } catch {
+                guard isCurrentSearch(generation) else { return }
+                searchError = true
+            }
+            guard isCurrentSearch(generation) else { return }
+            searchTask = nil
+            isSearching = false
         }
     }
 }

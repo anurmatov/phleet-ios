@@ -97,6 +97,15 @@ protocol FleetAPIClient {
         limit: Int
     ) async throws -> CatchUpResponse
 
+    func window(
+        origin: URL, accessToken: String, conversationId: String, aroundSeq: Int, limit: Int
+    ) async throws -> CatchUpResponse
+
+    func searchConversation(
+        origin: URL, accessToken: String, conversationId: String, query: String,
+        beforeSeq: Int?, limit: Int
+    ) async throws -> ConversationSearchResponse
+
     /// `POST /v1/conversations/{id}/submissions`
     func submit(
         origin: URL,

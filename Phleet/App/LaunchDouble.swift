@@ -270,6 +270,35 @@ final class ScriptedBackend: FleetAPIClient, ConversationStream {
         )
     }
 
+    func searchConversation(
+        origin: URL, accessToken: String, conversationId: String, query: String,
+        beforeSeq: Int?, limit: Int
+    ) async throws -> ConversationSearchResponse {
+        let matches = Self.seededReplies.reversed().filter {
+            $0.seq < (beforeSeq ?? Int.max) && $0.text.localizedCaseInsensitiveContains(query)
+        }
+        return ConversationSearchResponse(
+            protocolVersion: ProtocolVersion.current,
+            matches: matches.prefix(limit).map {
+                ConversationSearchMatch(
+                    seq: $0.seq, eventId: "seeded-final-\($0.seq)", kind: "turn.final",
+                    emittedAt: nil, snippet: $0.text
+                )
+            },
+            hasMore: matches.count > limit
+        )
+    }
+
+    func window(
+        origin: URL, accessToken: String, conversationId: String, aroundSeq: Int, limit: Int
+    ) async throws -> CatchUpResponse {
+        let events = seededEvents.filter { abs(($0.seq ?? 0) - aroundSeq) <= 3 }
+        return CatchUpResponse(
+            events: events, nextAfterSeq: events.last?.seq ?? aroundSeq, hasMore: false,
+            hasOlder: (events.first?.seq ?? 0) > 12, hasNewer: (events.last?.seq ?? 40) < 40
+        )
+    }
+
     private var seededEvents: [ConversationEvent] {
         Self.seededReplies.map { seeded in
             ConversationEvent(
