@@ -85,6 +85,7 @@ enum AccessibilityIdentifier: String, CaseIterable {
     case agentActionState = "agentAction.state"
 
     case agentLogOpen = "agentLog.open"
+    case agentLogFilter = "agentLog.filter"
     case agentLogLine = "agentLog.line"
     case agentLogState = "agentLog.state"
     case agentLogReload = "agentLog.reload"

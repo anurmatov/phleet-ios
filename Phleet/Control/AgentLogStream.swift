@@ -111,6 +111,7 @@ struct LogTail: Equatable, Sendable {
     let capacity: Int
     private(set) var lines: [Line] = []
     private(set) var droppedCount = 0
+    private(set) var precedingHeader: Line?
     private var nextNumber = 1
 
     struct Line: Equatable, Sendable, Identifiable {
@@ -138,6 +139,9 @@ struct LogTail: Equatable, Sendable {
         }
         if lines.count > capacity {
             let overflow = lines.count - capacity
+            for line in lines.prefix(overflow) {
+                precedingHeader = AgentLogFormatting.precedingHeader(afterDropping: line, previous: precedingHeader)
+            }
             lines.removeFirst(overflow)
             droppedCount += overflow
         }
@@ -147,5 +151,6 @@ struct LogTail: Equatable, Sendable {
         lines.removeAll()
         droppedCount = 0
         nextNumber = 1
+        precedingHeader = nil
     }
 }
