@@ -481,7 +481,7 @@ final class ConversationSmokeTests: XCTestCase {
         XCTAssertTrue(query.waitForExistence(timeout: 5))
         query.tap()
         query.typeText("Seeded reply 3 of")
-        app.buttons["Search"].tap()
+        app.buttons["conversation.search.submit"].tap()
         XCTAssertTrue(target.waitForExistence(timeout: 10))
         XCTAssertTrue(target.isHittable)
         app.buttons["conversation.search.latest"].tap()

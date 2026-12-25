@@ -140,6 +140,7 @@ struct ConversationView: View {
                     .accessibilityIdentifier("conversation.search.query")
                     .onSubmit { submitSearch() }
                 Button("Search", action: submitSearch)
+                    .accessibilityIdentifier("conversation.search.submit")
                 Button("Close") {
                     searchFocused = false
                     showsSearch = false
