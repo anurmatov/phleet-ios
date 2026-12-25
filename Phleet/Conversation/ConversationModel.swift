@@ -173,6 +173,7 @@ final class ConversationModel {
 
     /// `afterSeq` values this client has processed up to. Starts at the cold-start cursor.
     private(set) var lastAppliedSeq = CatchUpCursor.coldStart
+    @ObservationIgnored var onActivity: ((Date) -> Void)?
 
     private var initialBeforeSeq: Int?
     private var initializedHistory = false
@@ -720,6 +721,10 @@ final class ConversationModel {
                 localSubmissionId: submission.submissionId,
                 acceptedSeq: receipt.acceptedSeq
             )
+            // A receipt can beat its event. An already applied receipt is only a replay.
+            if let accepted = receipt.acceptedSeq, accepted > lastAppliedSeq {
+                onActivity?(.now)
+            }
         } catch FleetAPIError.refused(.payloadTooLarge, _, _) {
             sendFailure = .tooLarge
         } catch FleetAPIError.refused(.idempotencyConflict, _, _) {
@@ -875,7 +880,7 @@ final class ConversationModel {
                     let page = try await history(conversationId: open.conversationId, beforeSeq: beforeSeq)
                     guard !Task.isCancelled else { return .retry }
                     let events = backwardEvents(page, beforeSeq: beforeSeq)
-                    for event in events { machine.apply(event) }
+                    for event in events { applyThreadEvent(event) }
                     oldestLoadedSeq = events.first?.seq
                     hasOlderHistory = page.hasMore && oldestLoadedSeq != nil
                     lastAppliedSeq = page.nextAfterSeq
@@ -1192,12 +1197,21 @@ final class ConversationModel {
             machine.appendHistoryGap(id: "gap:" + String(page.nextAfterSeq))
         }
         for event in page.events {
-            machine.apply(event)
+            applyThreadEvent(event)
         }
     }
 
+    @discardableResult
+    private func applyThreadEvent(_ event: ConversationEvent) -> Bool {
+        guard machine.apply(event) else { return false }
+        if event.seq != nil, let date = event.emittedDate {
+            onActivity?(date)
+        }
+        return true
+    }
+
     private func applyLive(_ event: ConversationEvent) {
-        guard machine.apply(event) else { return }
+        guard applyThreadEvent(event) else { return }
         if let seq = event.seq {
             lastAppliedSeq = max(lastAppliedSeq, seq)
         }

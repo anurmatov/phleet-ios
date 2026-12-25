@@ -11,11 +11,13 @@ final class ChatListTests: XCTestCase {
 
     private func makeModel(
         chat: FakeFleetAPI,
-        preferences: PreferenceStore = InMemoryPreferenceStore()
+        preferences: PreferenceStore = InMemoryPreferenceStore(),
+        agents: [ChatAgent]? = nil,
+        stream: FakeConversationStream = FakeConversationStream()
     ) -> ChatModel {
         let control = FakeControlAPI()
         control.chatAgentsResult = .success(
-            ChatAgentList(available: true, agents: [builder, reviewer])
+            ChatAgentList(available: true, agents: agents ?? [builder, reviewer])
         )
         let store = InMemoryCredentialStore(credential: .fixture)
         let tokens = AccessTokenHolder(credentialStore: store, clock: TestClock()) { _ in
@@ -30,7 +32,7 @@ final class ChatListTests: XCTestCase {
         ) { agent, limits in
             ConversationModel(
                 api: chat,
-                stream: FakeConversationStream(),
+                stream: stream,
                 tokens: tokens,
                 origin: ControlConnection.unsignedFixture.origin,
                 agent: agent,
@@ -49,6 +51,82 @@ final class ChatListTests: XCTestCase {
             ))
         ]
         return chat
+    }
+
+    func testAgentsAreOrderedByActivityThenCaseInsensitiveNameAndAgentID() async {
+        let alpha = ChatAgent(agentName: "a-agent", displayName: "TEAM")
+        let zeta = ChatAgent(agentName: "z-agent", displayName: "team")
+        let writer = ChatAgent(agentName: "writer", displayName: "Author")
+        let planner = ChatAgent(agentName: "planner", displayName: "Planner")
+        let chat = threads([
+            summary(builder, time: 100),
+            summary(reviewer, time: 200),
+            summary(zeta, time: 100),
+            summary(alpha, time: 100),
+            summary(writer, time: nil),
+        ])
+        let model = makeModel(chat: chat, agents: [zeta, planner, writer, builder, alpha, reviewer])
+
+        await model.load()
+
+        XCTAssertEqual(model.orderedAgents.map(\.agentName),
+                       ["reviewer", "builder", "a-agent", "z-agent", "writer", "planner"])
+    }
+
+    func testLiveReplyPromotesAnAgentAndOlderSnapshotsDoNotMoveItBack() async throws {
+        let older = summary(builder, time: 100)
+        let recent = summary(reviewer, time: 200)
+        let chat = threads([older, recent])
+        let liveReply = ConversationEvent(
+            eventId: "reply-1", seq: 41, kind: .turnFinal,
+            identity: TestEvent.identity(submissionId: "s1"),
+            payload: .turnFinal(TurnFinalPayload(text: "Done", completion: .completed, isPartial: false,
+                                                 truncated: false, mergedSubmissionIds: ["s1"])),
+            emittedAt: "2026-11-12T10:00:00Z"
+        )
+        let stream = FakeConversationStream(scripts: [[
+            .hello(FakeConversationStream.hello()),
+            .event(liveReply),
+            .closed(code: 4409, reason: nil),
+        ]])
+        let model = makeModel(chat: chat, stream: stream)
+        await model.load()
+        XCTAssertEqual(model.orderedAgents, [reviewer, builder])
+        let conversation = model.conversation(for: builder)
+
+        await conversation.runOnce()
+        let replyTime = try XCTUnwrap(liveReply.emittedDate)
+        XCTAssertEqual(model.lastActivity(builder), replyTime)
+        XCTAssertEqual(model.orderedAgents, [builder, reviewer])
+
+        // A newer REST snapshot can advance the time, but a stale or missing timestamp cannot.
+        let newer = replyTime.addingTimeInterval(60)
+        for snapshot in [summary(builder, time: newer.timeIntervalSince1970), older, summary(builder, time: nil)] {
+            chat.conversationsResults = [.success(.init(conversations: [snapshot, recent],
+                                                        protocolVersion: ProtocolVersion.current))]
+            await model.load()
+            XCTAssertEqual(model.lastActivity(builder), newer)
+            XCTAssertEqual(model.orderedAgents, [builder, reviewer])
+            XCTAssertTrue(model.conversation(for: builder) === conversation)
+        }
+    }
+
+    func testAcceptedSendPromotesAnAgentBeforeItsTranscriptEvent() async {
+        let chat = threads([summary(builder, time: 100), summary(reviewer, time: 200)])
+        let model = makeModel(chat: chat)
+        await model.load()
+        let conversation = model.conversation(for: builder)
+        await conversation.runOnce()
+
+        let sent = await conversation.send("New activity")
+
+        XCTAssertNotNil(sent)
+        XCTAssertEqual(model.orderedAgents, [builder, reviewer])
+    }
+
+    private func summary(_ agent: ChatAgent, time: TimeInterval?) -> ConversationSummary {
+        ConversationSummary(conversationId: "thread-\(agent.agentName)", agent: agent.agentName,
+                            externalRef: "main", nextSeq: 1, lastActivityAt: time.map(Date.init(timeIntervalSince1970:)))
     }
 
     func testAThreadThatHasMovedOnSinceItWasShownIsMarked() async {

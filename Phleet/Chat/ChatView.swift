@@ -42,7 +42,7 @@ struct ChatView: View {
 
             default:
                 Section {
-                    ForEach(model.agents) { agent in
+                    ForEach(model.orderedAgents) { agent in
                         let fleetAgent = fleet?.agent(named: agent.agentName)
                         let hasNew = model.hasNewActivity(agent)
                         NavigationLink(value: agent) {
