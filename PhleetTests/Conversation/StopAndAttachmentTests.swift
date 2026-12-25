@@ -422,6 +422,56 @@ final class StopAndAttachmentTests: XCTestCase {
         XCTAssertEqual(reads, 2, "a loaded image is not read again")
     }
 
+    func testGoneAttachmentsDoNotRetry() async {
+        for error in [FleetAPIError.refused(.unknown("attachment_gone"), status: 410, message: nil),
+                      .unexpectedStatus(410)] {
+            var reads = 0
+            let images = AttachmentImages { _ in
+                reads += 1
+                throw error
+            }
+            await images.load("gone")
+            await images.load("gone")
+            XCTAssertEqual(images.state(for: "gone"), .gone)
+            XCTAssertNil(images.data(for: "gone"))
+            XCTAssertEqual(reads, 1)
+        }
+    }
+
+    func testGoneAttachmentStaysUnavailableAfterFourLargeDownloads() async {
+        let bytes = Data(count: 8 * 1024 * 1024)
+        var expiredReads = 0
+        let images = AttachmentImages { id in
+            if id == "expired" {
+                expiredReads += 1
+                throw FleetAPIError.unexpectedStatus(410)
+            }
+            return bytes
+        }
+        await images.load("expired")
+        for index in 1...4 { await images.load("file-\(index)") }
+
+        XCTAssertNil(images.data(for: "file-1"), "the byte budget evicted the oldest download")
+        XCTAssertEqual(images.data(for: "file-4")?.count, bytes.count)
+        XCTAssertEqual(images.state(for: "expired"), .gone)
+        await images.load("expired")
+        XCTAssertEqual(expiredReads, 1)
+    }
+
+    func testPreviewFileUsesASafeFilenameAndIsRemovedWhenReleased() throws {
+        let data = Data("sample".utf8)
+        var file: AttachmentPreviewFile? = try AttachmentPreviewFile(
+            data: data,
+            attachment: AttachmentDescriptor(attachmentId: "file", kind: "file",
+                                             contentType: "application/pdf", fileName: "../reports/notes")
+        )
+        let url = try XCTUnwrap(file?.url)
+        XCTAssertEqual(url.lastPathComponent, "notes.pdf")
+        XCTAssertEqual(try Data(contentsOf: url), data)
+        file = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
+    }
+
     func testOnlyTheMostRecentImagesAreKept() {
         let images = AttachmentImages { _ in Data() }
         for index in 0...AttachmentImages.limit {

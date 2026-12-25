@@ -69,6 +69,7 @@ struct AgentReply: Equatable, Sendable, Identifiable {
     let isRecovered: Bool
     /// When the server wrote it, when its event said.
     var at: Date?
+    var attachments: [AttachmentDescriptor] = []
 }
 
 /// Something the agent wrote mid-turn, before going on to a tool: part of what it said, shown in
@@ -508,7 +509,8 @@ struct TurnStateMachine: Equatable, Sendable {
                         isPartial: false,
                         truncated: payload.truncated ?? false,
                         isRecovered: true,
-                        at: event.emittedDate
+                        at: event.emittedDate,
+                        attachments: payload.attachments
                     )
                 )
             )
@@ -744,7 +746,8 @@ struct TurnStateMachine: Equatable, Sendable {
                 isPartial: payload.isPartial ?? false,
                 truncated: payload.truncated ?? false,
                 isRecovered: false,
-                at: event.emittedDate
+                at: event.emittedDate,
+                attachments: payload.attachments
             )
         }
 

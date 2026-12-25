@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import Phleet
 
@@ -23,6 +24,24 @@ final class ConversationSpeechTests: XCTestCase {
         await stop?.value
         XCTAssertEqual(speech.state, .idle)
         XCTAssertEqual(draft, "Existing dictated words")
+    }
+
+    func testDictationTeardownLeavesSessionReadyForAttachmentPlayback() throws {
+        let session = AVAudioSession.sharedInstance()
+        let category = session.category
+        let mode = session.mode
+        let options = session.categoryOptions
+        defer { try? session.setCategory(category, mode: mode, options: options) }
+
+        // Set the category dictation uses without requesting microphone access in the simulator.
+        try session.setCategory(.record, mode: .default)
+        DeviceConversationAudio.endRecordingSession(session)
+        XCTAssertEqual(session.category, .playback, "native attachment players do not replace the category")
+        XCTAssertEqual(session.mode, .default)
+
+        try session.setCategory(.playback, mode: .spokenAudio)
+        DeviceConversationAudio.endRecordingSession(session)
+        XCTAssertEqual(session.mode, .spokenAudio, "a playback session is not reconfigured")
     }
 
     func testDeniedPermissionAndFailedUploadNeverChangeDraft() async {

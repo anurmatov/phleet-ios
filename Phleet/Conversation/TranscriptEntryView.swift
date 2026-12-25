@@ -45,8 +45,7 @@ struct TranscriptEntryView: View {
 
     let record: SubmissionRecord
     let activity: TurnActivity?
-    /// Where the bytes of this thread's images are read from. `nil` where there is nowhere, and
-    /// an image is then named rather than drawn.
+    /// Where this thread's attachments are read from. Without it, rows only show metadata.
     var images: AttachmentImages?
     let sendAgain: () -> Void
 
@@ -243,14 +242,17 @@ struct TranscriptEntryView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            if reply.text.isEmpty {
+            if reply.text.isEmpty && reply.attachments.isEmpty {
                 // `completion: "idle"` legitimately carries empty text. An empty bubble would
                 // read as a rendering fault.
                 Text("conversation.reply.empty")
                     .font(.body.italic())
                     .foregroundStyle(.secondary)
-            } else {
+            } else if !reply.text.isEmpty {
                 replyBody(reply.text)
+            }
+            ForEach(reply.attachments) { attachment in
+                SentAttachmentView(attachment: attachment, images: images)
             }
             if reply.completion != .completed || reply.isPartial || reply.truncated {
                 Text(qualifierKey(for: reply))
@@ -495,91 +497,6 @@ struct ProgressIndicatorView: View {
         activity?.activity == .tool
             ? "conversation.progress.tool"
             : "conversation.progress.working"
-    }
-}
-
-/// One image the person sent, drawn from its bytes once they have been read.
-///
-/// The bytes come from the server with the phone's own sign-in, or from the upload when this
-/// phone sent it. Until they arrive, and when they cannot be had — the server keeps an image for
-/// a while, not for ever — the row says so in words where the picture would be.
-struct SentAttachmentView: View {
-
-    let attachment: AttachmentDescriptor
-    let images: AttachmentImages?
-
-    @State private var picture: UIImage?
-    @ScaledMetric(relativeTo: .body) private var maxSide: CGFloat = 220
-    @Environment(\.displayScale) private var displayScale
-
-    private var state: AttachmentImages.State? {
-        images?.state(for: attachment.attachmentId)
-    }
-
-    var body: some View {
-        Group {
-            if let picture {
-                Image(uiImage: picture)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: maxSide, maxHeight: maxSide)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-            } else {
-                Label {
-                    if !attachment.isImage, let name = attachment.fileName, !name.isEmpty {
-                        // A file is named, never drawn: the name is what was sent.
-                        Text(verbatim: name)
-                            .font(.footnote)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    } else {
-                        Text(placeholderKey)
-                            .font(.footnote)
-                    }
-                } icon: {
-                    Image(systemName: attachment.isImage ? "photo" : "doc")
-                }
-                .foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityIdentifier(AccessibilityIdentifier.conversationSentImage.identifier)
-        .accessibilityLabel(
-            String(localized: "conversation.speaker.you") + ". "
-                + AccessibilityIdentifier.conversationSentImage.localizedLabel
-        )
-        .task(id: attachment.attachmentId) {
-            guard attachment.isImage, let images else { return }
-            await images.load(attachment.attachmentId)
-            decode()
-        }
-        .onChange(of: state) { _, _ in
-            decode()
-        }
-    }
-
-    private var placeholderKey: LocalizedStringKey {
-        guard attachment.isImage else { return "conversation.attachment.file" }
-        switch state {
-        case .failed?: return "conversation.attachment.unavailable"
-        case .loading?, .loaded?, nil: return "conversation.attachment.image"
-        }
-    }
-
-    /// Decoded once, to the size it is shown at, rather than on every pass over the row.
-    private func decode() {
-        guard picture == nil, let data = images?.data(for: attachment.attachmentId),
-              let full = UIImage(data: data)
-        else { return }
-        let side = maxSide * max(displayScale, 1)
-        picture = full.preparingThumbnail(of: Self.fitting(full.size, within: side)) ?? full
-    }
-
-    static func fitting(_ size: CGSize, within side: CGFloat) -> CGSize {
-        let longSide = max(size.width, size.height)
-        guard longSide > side, longSide > 0 else { return size }
-        let ratio = side / longSide
-        return CGSize(width: size.width * ratio, height: size.height * ratio)
     }
 }
 

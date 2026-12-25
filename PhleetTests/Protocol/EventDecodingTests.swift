@@ -82,6 +82,44 @@ final class EventDecodingTests: XCTestCase {
         }
     }
 
+    func testFinalAndRecoveredAttachmentsDecodeTolerantly() throws {
+        for kind in ["turn.final", "turn.recovered_answer"] {
+            func attachments(_ suffix: String) throws -> [AttachmentDescriptor] {
+                let json = """
+                {"protocol":"\(ProtocolVersion.current)","eventId":"reply","seq":41,"kind":"\(kind)",
+                 "identity":{"conversationId":"c-1","submissionId":"s-1"},
+                 "payload":{"text":"reply","completion":"completed"\(suffix)}}
+                """
+                switch try ConversationEvent.decode(from: Data(json.utf8)).payload {
+                case .turnFinal(let payload): return payload.attachments
+                case .turnRecoveredAnswer(let payload): return payload.attachments
+                default:
+                    XCTFail("Expected reply payload for \(kind)")
+                    return []
+                }
+            }
+
+            XCTAssertTrue(try attachments("").isEmpty)
+            XCTAssertTrue(try attachments(",\"attachments\":null").isEmpty)
+            let descriptors = try attachments("""
+                ,"attachments":[
+                  {"attachmentId":"image","kind":"image","contentType":"image/png"},
+                  {"attachmentId":"video","kind":"file","contentType":"video/mp4"},
+                  {"attachmentId":"audio","kind":"file","contentType":"audio/mpeg"},
+                  {"attachmentId":"pdf","kind":"file","contentType":"application/pdf","fileName":"report.pdf","byteSize":31},
+                  {"attachmentId":"generic","kind":"file","contentType":"application/octet-stream"},
+                  {"kind":"image"},
+                  {"attachmentId":"future","kind":"new-kind"}
+                ]
+                """)
+            XCTAssertEqual(descriptors.map(\.id), ["image", "video", "audio", "pdf", "generic", "future"])
+            XCTAssertEqual(descriptors.map(\.presentation), [.image, .video, .audio, .file, .file, .file])
+            XCTAssertEqual(descriptors.first { $0.id == "pdf" }?.fileName, "report.pdf")
+            XCTAssertEqual(descriptors.first { $0.id == "pdf" }?.byteSize, 31)
+            XCTAssertEqual(descriptors.last?.kind, "new-kind")
+        }
+    }
+
     func testReplayGapCarriesANullSeq() throws {
         let events = try ProtocolFixture.events("all-kinds")
         let gap = try XCTUnwrap(events.first { $0.kind == .conversationReplayGap })
