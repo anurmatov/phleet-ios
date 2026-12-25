@@ -28,13 +28,14 @@ final class AttachmentImages {
 
     private(set) var states: [String: State] = [:]
     private var order: [String] = []
+    private var expired: Set<String> = []
 
     init(fetch: @escaping (String) async throws -> Data) {
         self.fetch = fetch
     }
 
     func state(for attachmentId: String) -> State? {
-        states[attachmentId]
+        expired.contains(attachmentId) ? .gone : states[attachmentId]
     }
 
     func data(for attachmentId: String) -> Data? {
@@ -44,13 +45,14 @@ final class AttachmentImages {
 
     /// Keeps bytes this phone already holds, under the identifier the server gave them.
     func store(_ data: Data, for attachmentId: String) {
+        guard !expired.contains(attachmentId) else { return }
         set(.loaded(data), for: attachmentId)
     }
 
     /// Reads one attachment, unless it is here or on its way. A failed read is tried again the next
     /// time it is asked for.
     func load(_ attachmentId: String) async {
-        switch states[attachmentId] {
+        switch state(for: attachmentId) {
         case .loaded?, .loading?, .gone?:
             return
         case .failed?, nil:
@@ -67,7 +69,10 @@ final class AttachmentImages {
         } catch let error as FleetAPIError {
             switch error {
             case .refused(_, 410, _), .unexpectedStatus(410):
-                set(.gone, for: attachmentId)
+                // Expiration belongs to the thread, not the bounded byte cache.
+                expired.insert(attachmentId)
+                states[attachmentId] = nil
+                order.removeAll { $0 == attachmentId }
             default:
                 set(.failed, for: attachmentId)
             }

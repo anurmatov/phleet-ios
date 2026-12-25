@@ -438,6 +438,26 @@ final class StopAndAttachmentTests: XCTestCase {
         }
     }
 
+    func testGoneAttachmentStaysUnavailableAfterFourLargeDownloads() async {
+        let bytes = Data(count: 8 * 1024 * 1024)
+        var expiredReads = 0
+        let images = AttachmentImages { id in
+            if id == "expired" {
+                expiredReads += 1
+                throw FleetAPIError.unexpectedStatus(410)
+            }
+            return bytes
+        }
+        await images.load("expired")
+        for index in 1...4 { await images.load("file-\(index)") }
+
+        XCTAssertNil(images.data(for: "file-1"), "the byte budget evicted the oldest download")
+        XCTAssertEqual(images.data(for: "file-4")?.count, bytes.count)
+        XCTAssertEqual(images.state(for: "expired"), .gone)
+        await images.load("expired")
+        XCTAssertEqual(expiredReads, 1)
+    }
+
     func testPreviewFileUsesASafeFilenameAndIsRemovedWhenReleased() throws {
         let data = Data("sample".utf8)
         var file: AttachmentPreviewFile? = try AttachmentPreviewFile(

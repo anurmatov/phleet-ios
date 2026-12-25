@@ -206,7 +206,15 @@ final class DeviceConversationAudio: NSObject, ConversationAudio, AVAudioRecorde
         recorder = nil
         recordingURL = nil
         try? FileManager.default.removeItem(at: url)
-        deactivate()
+        Self.endRecordingSession(AVAudioSession.sharedInstance())
+    }
+
+    // Release the input-only category once the recorder has stopped. Both native attachment
+    // players can then start without reconfiguring the session during recording or TTS.
+    static func endRecordingSession(_ session: AVAudioSession) {
+        guard session.category == .record else { return }
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        try? session.setCategory(.playback, mode: .default)
     }
 
     func play(_ data: Data, onEnd: @escaping (Bool) -> Void) throws {
