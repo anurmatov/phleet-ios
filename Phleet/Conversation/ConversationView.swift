@@ -273,12 +273,17 @@ struct ConversationView: View {
                                 // Its own elements, for the same reason as every other body: text
                                 // merged into an opaque parent cannot be long-pressed, so it cannot
                                 // be selected. An agent's words, so rendered as Markdown.
-                                MarkdownBlocksView(
-                                    text: reply.text,
-                                    identifier: .conversationReplyBody,
-                                    spokenPrefix: String(localized: "conversation.recovered"),
-                                    copyActionKey: "conversation.copy.reply"
-                                )
+                                if !reply.text.isEmpty || reply.attachments.isEmpty {
+                                    MarkdownBlocksView(
+                                        text: reply.text,
+                                        identifier: .conversationReplyBody,
+                                        spokenPrefix: String(localized: "conversation.recovered"),
+                                        copyActionKey: "conversation.copy.reply"
+                                    )
+                                }
+                                ForEach(reply.attachments) { attachment in
+                                    SentAttachmentView(attachment: attachment, images: model.images)
+                                }
                                 SpeechPlaybackButton(reply: reply, speech: speech.tts ? model.speechAudio : nil)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)

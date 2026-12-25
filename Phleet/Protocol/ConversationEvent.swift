@@ -194,7 +194,8 @@ extension EventPayload {
             self = .turnRecoveredAnswer(
                 TurnRecoveredAnswerPayload(
                     text: EventPayload.string(container, "text") ?? "",
-                    truncated: EventPayload.bool(container, "truncated")
+                    truncated: EventPayload.bool(container, "truncated"),
+                    attachments: EventPayload.attachments(container, "attachments")
                 )
             )
 
@@ -216,7 +217,8 @@ extension EventPayload {
                     ),
                     isPartial: EventPayload.bool(container, "isPartial"),
                     truncated: EventPayload.bool(container, "truncated"),
-                    mergedSubmissionIds: EventPayload.strings(container, "mergedSubmissionIds")
+                    mergedSubmissionIds: EventPayload.strings(container, "mergedSubmissionIds"),
+                    attachments: EventPayload.attachments(container, "attachments")
                 )
             )
 

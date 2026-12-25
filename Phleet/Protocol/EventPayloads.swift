@@ -196,9 +196,7 @@ struct SubmissionTextPayload: Equatable, Sendable {
 /// read from `GET /v1/attachments/{attachmentId}/content` with the phone's own sign-in.
 struct AttachmentDescriptor: Hashable, Sendable, Identifiable, Decodable {
     let attachmentId: String
-    /// `image` for a picture; anything else (`other` today) is a file that is named and saved,
-    /// never drawn. Kept as the server spelled it, so a kind this build has never heard of is
-    /// shown as a file rather than guessed at.
+    /// The original kind, including values introduced by newer servers.
     let kind: String
     let contentType: String?
     let byteSize: Int?
@@ -206,7 +204,19 @@ struct AttachmentDescriptor: Hashable, Sendable, Identifiable, Decodable {
 
     var id: String { attachmentId }
 
-    var isImage: Bool { kind == "image" }
+    enum Presentation: Equatable {
+        case image, video, audio, file
+    }
+
+    var presentation: Presentation {
+        let type = contentType?.lowercased() ?? ""
+        if type.hasPrefix("image/") { return .image }
+        if type.hasPrefix("video/") { return .video }
+        if type.hasPrefix("audio/") { return .audio }
+        return kind == "image" && (type.isEmpty || type == "application/octet-stream") ? .image : .file
+    }
+
+    var isImage: Bool { presentation == .image }
 
     init(
         attachmentId: String,
@@ -272,6 +282,7 @@ struct TurnNoticePayload: Equatable, Sendable {
 struct TurnRecoveredAnswerPayload: Equatable, Sendable {
     let text: String
     let truncated: Bool?
+    var attachments: [AttachmentDescriptor] = []
 }
 
 /// A whole message the agent wrote mid-turn, before a tool call. The server sends it only once a
@@ -291,6 +302,7 @@ struct TurnFinalPayload: Equatable, Sendable {
     /// A submission folded into a running turn never receives a terminal whose
     /// `identity.submissionId` is its own; this list is the only thing that closes it.
     let mergedSubmissionIds: [String]
+    var attachments: [AttachmentDescriptor] = []
 }
 
 struct TurnErrorPayload: Equatable, Sendable {

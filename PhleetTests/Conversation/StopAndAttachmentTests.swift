@@ -422,6 +422,36 @@ final class StopAndAttachmentTests: XCTestCase {
         XCTAssertEqual(reads, 2, "a loaded image is not read again")
     }
 
+    func testGoneAttachmentsDoNotRetry() async {
+        for error in [FleetAPIError.refused(.unknown("attachment_gone"), status: 410, message: nil),
+                      .unexpectedStatus(410)] {
+            var reads = 0
+            let images = AttachmentImages { _ in
+                reads += 1
+                throw error
+            }
+            await images.load("gone")
+            await images.load("gone")
+            XCTAssertEqual(images.state(for: "gone"), .gone)
+            XCTAssertNil(images.data(for: "gone"))
+            XCTAssertEqual(reads, 1)
+        }
+    }
+
+    func testPreviewFileUsesASafeFilenameAndIsRemovedWhenReleased() throws {
+        let data = Data("sample".utf8)
+        var file: AttachmentPreviewFile? = try AttachmentPreviewFile(
+            data: data,
+            attachment: AttachmentDescriptor(attachmentId: "file", kind: "file",
+                                             contentType: "application/pdf", fileName: "../reports/notes")
+        )
+        let url = try XCTUnwrap(file?.url)
+        XCTAssertEqual(url.lastPathComponent, "notes.pdf")
+        XCTAssertEqual(try Data(contentsOf: url), data)
+        file = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
+    }
+
     func testOnlyTheMostRecentImagesAreKept() {
         let images = AttachmentImages { _ in Data() }
         for index in 0...AttachmentImages.limit {

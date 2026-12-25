@@ -466,6 +466,40 @@ final class CatchUpTests: XCTestCase {
         XCTAssertEqual(model.machine.orderedRecords.compactMap(\.reply).count, 1)
     }
 
+    func testReplyAttachmentsSurviveCatchUpAndStream() async throws {
+        func reply(kind: String, seq: Int, type: String) throws -> ConversationEvent {
+            let json = """
+            {"protocol":"\(ProtocolVersion.current)","eventId":"\(kind)","seq":\(seq),"kind":"\(kind)",
+             "identity":{"conversationId":"conversation-1","submissionId":"s1"},
+             "payload":{"text":"","completion":"completed","mergedSubmissionIds":["s1"],"attachments":[
+                 {"attachmentId":"\(kind)","kind":"file","contentType":"\(type)"}
+             ]}}
+            """
+            return try ConversationEvent.decode(from: Data(json.utf8))
+        }
+
+        for finalOnStream in [false, true] {
+            let final = try reply(kind: "turn.final", seq: finalOnStream ? 42 : 41, type: "video/mp4")
+            let recovered = try reply(kind: "turn.recovered_answer", seq: finalOnStream ? 41 : 42, type: "audio/mpeg")
+            let api = FakeFleetAPI()
+            api.catchUpResults = [.success(page(
+                events: [TestEvent.text("s1", seq: 40, text: "Send a file"), finalOnStream ? recovered : final],
+                nextAfterSeq: 41
+            ))]
+            let stream = FakeConversationStream(scripts: [closingScript([finalOnStream ? final : recovered])])
+            let model = makeModel(api: api, stream: stream)
+
+            _ = await model.runOnce()
+
+            XCTAssertEqual(model.machine.record("s1")?.reply?.attachments.map(\.presentation), [.video])
+            let recoveredFiles = model.machine.entries.flatMap { entry -> [AttachmentDescriptor] in
+                if case .recoveredAnswer(let answer) = entry { return answer.attachments }
+                return []
+            }
+            XCTAssertEqual(recoveredFiles.map(\.presentation), [.audio])
+        }
+    }
+
     func testAGapIsRenderedAndNeverDropped() async {
         let api = FakeFleetAPI()
         api.catchUpResults = [

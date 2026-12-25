@@ -409,6 +409,17 @@
         }
       }
     },
+  "a11y.conversation.attachmentLoad" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading attachment"
+          }
+        }
+      }
+    },
     "a11y.conversation.attachmentNotice" : {
       "comment" : "Spoken label for a notice about an image.",
       "extractionState" : "manual",
@@ -421,6 +432,50 @@
         }
       }
     },
+  "a11y.conversation.attachmentOpen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open attachment"
+          }
+        }
+      }
+    },
+  "a11y.conversation.attachmentPause" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause audio"
+          }
+        }
+      }
+    },
+  "a11y.conversation.attachmentPlayback" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play audio"
+          }
+        }
+      }
+    },
+  "a11y.conversation.attachmentPosition" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio playback position"
+          }
+        }
+      }
+    },
     "a11y.conversation.attachmentRemove" : {
       "comment" : "Spoken label for the button that removes a picked image.",
       "extractionState" : "manual",
@@ -429,6 +484,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remove image"
+          }
+        }
+      }
+    },
+  "a11y.conversation.attachmentRetry" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry attachment download"
+          }
+        }
+      }
+    },
+  "a11y.conversation.attachmentShare" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share or save attachment"
+          }
+        }
+      }
+    },
+  "a11y.conversation.attachmentUnavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attachment no longer available"
           }
         }
       }
@@ -698,7 +786,7 @@
       }
     },
     "a11y.conversation.sentImage" : {
-      "comment" : "Spoken label for an image the person sent.",
+      "comment" : "Spoken label for a message image.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -3074,6 +3162,17 @@
         }
       }
     },
+  "conversation.attachment.audio" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio"
+          }
+        }
+      }
+    },
     "conversation.attachment.failure.fileTooLarge" : {
       "comment" : "Shown when a picked file is over the size limit.",
       "extractionState" : "manual",
@@ -3182,14 +3281,102 @@
         }
       }
     },
-    "conversation.attachment.unavailable" : {
-      "comment" : "Shown in place of a sent image whose bytes cannot be read any more.",
+  "conversation.attachment.loadFailed" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Image no longer available"
+            "value" : "Could not load attachment"
+          }
+        }
+      }
+    },
+  "conversation.attachment.loadPlayer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load player"
+          }
+        }
+      }
+    },
+  "conversation.attachment.loading" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading attachment…"
+          }
+        }
+      }
+    },
+  "conversation.attachment.playbackFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not play this audio file"
+          }
+        }
+      }
+    },
+  "conversation.attachment.preview" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview"
+          }
+        }
+      }
+    },
+  "conversation.attachment.retry" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry"
+          }
+        }
+      }
+    },
+  "conversation.attachment.share" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share or Save"
+          }
+        }
+      }
+    },
+    "conversation.attachment.unavailable" : {
+      "comment" : "Shown when an attachment is no longer available.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attachment no longer available"
+          }
+        }
+      }
+    },
+  "conversation.attachment.video" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video"
           }
         }
       }
