@@ -264,12 +264,15 @@ struct ConversationView: View {
                             systemLineView(line)
 
                         case .recoveredAnswer(let reply):
-                            // Labelled as recovered from an earlier turn: it arrives with no visible
-                            // question attached and reads as a duplicate otherwise.
+                            // Labelled when it is recovered from an earlier turn: it arrives with no
+                            // visible question attached and reads as a duplicate otherwise. A
+                            // message the agent sent first has no label.
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("conversation.recovered")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                if reply.isRecovered {
+                                    Text("conversation.recovered")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
                                 // Its own elements, for the same reason as every other body: text
                                 // merged into an opaque parent cannot be long-pressed, so it cannot
                                 // be selected. An agent's words, so rendered as Markdown.
@@ -277,7 +280,9 @@ struct ConversationView: View {
                                     MarkdownBlocksView(
                                         text: reply.text,
                                         identifier: .conversationReplyBody,
-                                        spokenPrefix: String(localized: "conversation.recovered"),
+                                        spokenPrefix: reply.isRecovered
+                                            ? String(localized: "conversation.recovered")
+                                            : String(localized: "conversation.speaker.agent"),
                                         copyActionKey: "conversation.copy.reply"
                                     )
                                 }

@@ -171,6 +171,7 @@ enum TranscriptEntry: Equatable, Sendable, Identifiable {
     /// Refers to a `SubmissionRecord` by id so the entry list stays stable as the record changes.
     case submission(String)
     case systemLine(SystemLine)
+    /// Agent text outside any turn: recovered from an earlier one, or sent first by the agent.
     case recoveredAnswer(AgentReply)
 
     var id: String {
@@ -508,7 +509,7 @@ struct TurnStateMachine: Equatable, Sendable {
                         completion: .completed,
                         isPartial: false,
                         truncated: payload.truncated ?? false,
-                        isRecovered: true,
+                        isRecovered: !payload.proactive,
                         at: event.emittedDate,
                         attachments: payload.attachments
                     )

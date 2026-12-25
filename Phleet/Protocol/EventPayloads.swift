@@ -279,10 +279,14 @@ struct TurnNoticePayload: Equatable, Sendable {
     let truncated: Bool?
 }
 
+/// Agent text that belongs to no running turn: an answer kept from an earlier one, or a message
+/// the agent sent first.
 struct TurnRecoveredAnswerPayload: Equatable, Sendable {
     let text: String
     let truncated: Bool?
     var attachments: [AttachmentDescriptor] = []
+    /// The agent sent this first. It was recovered from nothing, so it is not labelled so.
+    var proactive = false
 }
 
 /// A whole message the agent wrote mid-turn, before a tool call. The server sends it only once a
