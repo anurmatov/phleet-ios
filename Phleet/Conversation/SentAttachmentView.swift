@@ -14,6 +14,8 @@ struct SentAttachmentView: View {
 
     @State private var attempt = 0
     @State private var picture: UIImage?
+    @State private var gif: Data?
+    @State private var showsGIF = false
     @State private var file: AttachmentPreviewFile?
     @State private var preview: URL?
     @State private var openOriginal = false
@@ -27,7 +29,9 @@ struct SentAttachmentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let picture {
+            if let gif {
+                if !showsGIF { GIFView(data: gif, maxSide: maxSide) { showsGIF = true } }
+            } else if let picture {
                 Button(action: openImage) {
                     Image(uiImage: picture)
                         .resizable()
@@ -113,6 +117,17 @@ struct SentAttachmentView: View {
         .padding(8)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
         .quickLookPreview($preview)
+        .fullScreenCover(isPresented: $showsGIF) {
+            if let gif {
+                NavigationStack {
+                    GeometryReader { geometry in
+                        GIFView(data: gif, maxSide: max(geometry.size.width, geometry.size.height))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .toolbar { Button("Done") { showsGIF = false } }
+                }
+            }
+        }
         .task(id: attempt) {
             guard attachment.isImage || attempt > 0, let images, file == nil else { return }
             await images.load(attachment.id)
@@ -161,6 +176,11 @@ struct SentAttachmentView: View {
 
     private func prepare() {
         guard let data = images?.data(for: attachment.id) else { return }
+        if attachment.contentType == "image/gif" {
+            guard GIFFrames(data) != nil else { preparationFailed = true; return }
+            gif = data
+            return
+        }
         if attachment.isImage {
             if picture == nil {
                 if let full = UIImage(data: data) {

@@ -26,6 +26,12 @@ struct RoomBody: Encodable {
     }
 }
 
+struct RoomParticipant: Decodable, Equatable, Sendable, Identifiable {
+    let kind: String
+    let id: String
+    let avatarVersion: String?
+}
+
 struct RoomResponse: Decodable, ProtocolVersionedResponse {
     let protocolVersion: String?
     let room: ConversationSummary

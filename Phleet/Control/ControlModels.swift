@@ -78,6 +78,7 @@ struct FleetAgent: Equatable, Sendable, Identifiable {
     let queuedCount: Int
     let priorityQueuedCount: Int
     let backgroundTaskCount: Int
+    let avatarVersion: String?
 
     var id: String { agentName }
 
@@ -112,7 +113,8 @@ struct FleetAgent: Equatable, Sendable, Identifiable {
         version: String? = nil,
         queuedCount: Int = 0,
         priorityQueuedCount: Int = 0,
-        backgroundTaskCount: Int = 0
+        backgroundTaskCount: Int = 0,
+        avatarVersion: String? = nil
     ) {
         self.agentName = agentName
         self.displayName = displayName
@@ -125,6 +127,7 @@ struct FleetAgent: Equatable, Sendable, Identifiable {
         self.queuedCount = queuedCount
         self.priorityQueuedCount = priorityQueuedCount
         self.backgroundTaskCount = backgroundTaskCount
+        self.avatarVersion = avatarVersion
     }
 
     /// Attention first, then by name. Stable for equal names because the name is the identity.
@@ -142,7 +145,7 @@ extension FleetAgent: Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case agentName, displayName, model, role, currentTask, effectiveStatus, lastSeen
-        case version, queuedCount, priorityQueuedCount, backgroundTasks
+        case version, queuedCount, priorityQueuedCount, backgroundTasks, avatarVersion
     }
 
     /// Present only to be counted; nothing inside a background task is read.
@@ -172,7 +175,8 @@ extension FleetAgent: Decodable {
             version: container.lenient(String.self, .version),
             queuedCount: container.lenient(Int.self, .queuedCount) ?? 0,
             priorityQueuedCount: container.lenient(Int.self, .priorityQueuedCount) ?? 0,
-            backgroundTaskCount: container.lenient([Ignored].self, .backgroundTasks)?.count ?? 0
+            backgroundTaskCount: container.lenient([Ignored].self, .backgroundTasks)?.count ?? 0,
+            avatarVersion: container.lenient(String.self, .avatarVersion)
         )
     }
 }

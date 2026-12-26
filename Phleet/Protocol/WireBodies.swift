@@ -339,6 +339,8 @@ struct CatchUpGap: Equatable, Sendable, Decodable {
 }
 
 struct CatchUpResponse: Equatable, Sendable, Decodable {
+    let reactions: [String: [MessageReaction]]
+    let reactionsAsOfSeq: Int?
     let protocolVersion: String?
     let gap: CatchUpGap?
     let events: [ConversationEvent]
@@ -354,7 +356,7 @@ struct CatchUpResponse: Equatable, Sendable, Decodable {
         case nextAfterSeq
         case hasMore
         case hasOlder
-        case hasNewer
+        case hasNewer, reactions, reactionsAsOfSeq
     }
 
     init(
@@ -364,7 +366,9 @@ struct CatchUpResponse: Equatable, Sendable, Decodable {
         hasMore: Bool,
         protocolVersion: String? = nil,
         hasOlder: Bool? = nil,
-        hasNewer: Bool? = nil
+        hasNewer: Bool? = nil,
+        reactions: [String: [MessageReaction]] = [:],
+        reactionsAsOfSeq: Int? = nil
     ) {
         self.protocolVersion = protocolVersion
         self.gap = gap
@@ -373,6 +377,8 @@ struct CatchUpResponse: Equatable, Sendable, Decodable {
         self.hasMore = hasMore
         self.hasOlder = hasOlder
         self.hasNewer = hasNewer
+        self.reactions = reactions
+        self.reactionsAsOfSeq = reactionsAsOfSeq
     }
 
     init(from decoder: Decoder) throws {
@@ -384,6 +390,8 @@ struct CatchUpResponse: Equatable, Sendable, Decodable {
         hasMore = try container.decodeIfPresent(Bool.self, forKey: .hasMore) ?? false
         hasOlder = try container.decodeIfPresent(Bool.self, forKey: .hasOlder)
         hasNewer = try container.decodeIfPresent(Bool.self, forKey: .hasNewer)
+        reactions = try container.decodeIfPresent([String: [MessageReaction]].self, forKey: .reactions) ?? [:]
+        reactionsAsOfSeq = try container.decodeIfPresent(Int.self, forKey: .reactionsAsOfSeq)
     }
 }
 
@@ -521,6 +529,7 @@ struct ConversationSummary: Equatable, Sendable, Decodable, Identifiable {
     let agents: [String]?
     let members: [String]?
     let muted: Bool?
+    let participants: [RoomParticipant]?
     let retainedFloorSeq: Int
 
     var id: String { conversationId }
@@ -548,7 +557,7 @@ struct ConversationSummary: Equatable, Sendable, Decodable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case conversationId, agent, externalRef, nextSeq, lastActivityAt, lastMessage
-        case kind, title, agents, members, muted, retainedFloorSeq
+        case kind, title, agents, members, muted, retainedFloorSeq, participants
     }
 
     init(
@@ -559,13 +568,15 @@ struct ConversationSummary: Equatable, Sendable, Decodable, Identifiable {
         lastActivityAt: Date? = nil,
         lastMessage: LastMessage? = nil,
         kind: String? = nil, title: String? = nil, agents: [String]? = nil,
-        members: [String]? = nil, muted: Bool? = nil, retainedFloorSeq: Int = 0
+        members: [String]? = nil, muted: Bool? = nil, retainedFloorSeq: Int = 0,
+        participants: [RoomParticipant]? = nil
     ) {
         self.kind = kind
         self.title = title
         self.agents = agents
         self.members = members
         self.muted = muted
+        self.participants = participants
         self.retainedFloorSeq = retainedFloorSeq
         self.conversationId = conversationId
         self.agent = agent
@@ -594,7 +605,8 @@ struct ConversationSummary: Equatable, Sendable, Decodable, Identifiable {
             agents: container.lenient([String].self, .agents),
             members: container.lenient([String].self, .members),
             muted: container.lenient(Bool.self, .muted),
-            retainedFloorSeq: container.lenient(Int.self, .retainedFloorSeq) ?? 0
+            retainedFloorSeq: container.lenient(Int.self, .retainedFloorSeq) ?? 0,
+            participants: container.lenient([RoomParticipant].self, .participants)
         )
     }
 }

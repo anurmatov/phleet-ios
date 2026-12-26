@@ -385,6 +385,21 @@ final class StopAndAttachmentTests: XCTestCase {
         XCTAssertEqual(model.draftImages.count, ConversationModel.maxImagesPerMessage)
     }
 
+    func testGIFKeepsItsOriginalBytesAndOversizedGIFIsRefused() {
+        let model = makeModel(api: FakeFleetAPI(), stream: FakeConversationStream(), prepareImage: { _ in
+            XCTFail("GIF must not go through JPEG preparation")
+            return nil
+        })
+        let data = ScriptedBackend.mediaGIF
+        XCTAssertTrue(model.addImage(data))
+        XCTAssertEqual(model.draftImages.first?.jpeg, data)
+        XCTAssertEqual(model.draftImages.first?.imageContentType, "image/gif")
+        var oversized = data
+        oversized.append(Data(count: ConversationModel.maxFileBytes))
+        XCTAssertFalse(model.addImage(oversized))
+        XCTAssertEqual(model.attachmentFailure, .fileTooLarge)
+    }
+
     func testRemovingAPickedImageTakesItOutOfTheMessage() {
         let model = makeModel(
             api: FakeFleetAPI(),

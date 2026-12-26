@@ -307,6 +307,7 @@ struct TurnFinalPayload: Equatable, Sendable {
     /// `identity.submissionId` is its own; this list is the only thing that closes it.
     let mergedSubmissionIds: [String]
     var attachments: [AttachmentDescriptor] = []
+    var reactionOnly = false
 }
 
 struct TurnErrorPayload: Equatable, Sendable {

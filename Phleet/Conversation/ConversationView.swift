@@ -15,6 +15,7 @@ struct ConversationView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.avatarStore) private var avatarStore
 
     let model: ConversationModel
     var speech: SessionSpeech = .disabled
@@ -74,7 +75,27 @@ struct ConversationView: View {
         }
         .navigationTitle(Text(verbatim: model.room?.title ?? model.agent.displayName))
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Reaction not updated", isPresented: Binding(
+            get: { model.reactionFailure != nil },
+            set: { if !$0 { model.reactionFailure = nil } }
+        )) {
+            Button("OK", role: .cancel) { model.reactionFailure = nil }
+        } message: {
+            Text(verbatim: model.reactionFailure ?? "")
+        }
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack {
+                    if let room = model.room {
+                        AvatarView(name: room.title ?? "", locator: AvatarLocator(id: room.id, kind: "room"), size: 24)
+                    } else {
+                        senderAvatar(nil, true)
+                    }
+                    Text(verbatim: model.room?.title ?? model.agent.displayName)
+                        .font(.headline)
+                        .lineLimit(1)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showsSearch = true
@@ -258,7 +279,7 @@ struct ConversationView: View {
                         }
                         switch entry {
                         case .submission(let submissionId):
-                            if let record = machine.record(submissionId) {
+                            if let record = machine.record(submissionId), !record.isEmptyReactionTurn {
                                 TranscriptEntryView(
                                     record: record,
                                     activity: model.room == nil ? machine.activity : record.roomActivity,
@@ -279,7 +300,11 @@ struct ConversationView: View {
                                     stopRoomTurn: isRoomOwner && record.actor?.kind == "agent" ? {
                                         Task { await model.stopRoomTurn(submissionId, owner: isRoomOwner) }
                                     } : nil,
-                                    stoppingRoomTurn: model.roomStops.contains(submissionId)
+                                    stoppingRoomTurn: model.roomStops.contains(submissionId),
+                                    reactionRow: model.reactionsAvailable ? {
+                                        MessageReactionsView(model: model, eventID: $0, principalID: roomPrincipal)
+                                    } : nil,
+                                    senderAvatar: senderAvatar
                                 )
                             }
 
@@ -291,8 +316,11 @@ struct ConversationView: View {
                             // visible question attached and reads as a duplicate otherwise. A
                             // message the agent sent first has no label.
                             VStack(alignment: .leading, spacing: 4) {
-                                if let actor = reply.actor {
-                                    Text(verbatim: actor.senderLabel(for: roomPrincipal)).font(.caption.weight(.semibold))
+                                HStack {
+                                    senderAvatar(reply.actor, true)
+                                    if let actor = reply.actor {
+                                        Text(verbatim: actor.senderLabel(for: roomPrincipal)).font(.caption.weight(.semibold))
+                                    }
                                 }
                                 if reply.isRecovered {
                                     Text("conversation.recovered")
@@ -317,6 +345,9 @@ struct ConversationView: View {
                                     SentAttachmentView(attachment: attachment, images: model.images)
                                 }
                                 SpeechPlaybackButton(reply: reply, speech: speech.tts ? model.speechAudio : nil)
+                                if model.reactionsAvailable {
+                                    MessageReactionsView(model: model, eventID: reply.id, principalID: roomPrincipal)
+                                }
                                 if model.room != nil {
                                     Button("Reply", systemImage: "arrowshape.turn.up.left") {
                                         model.startReply(to: QuotedMessage(
@@ -447,6 +478,25 @@ struct ConversationView: View {
         formatter.doesRelativeDateFormatting = calendar.isDate(day, inSameDayAs: now)
             || calendar.isDate(day, inSameDayAs: calendar.date(byAdding: .day, value: -1, to: now) ?? now)
         return formatter.string(from: day)
+    }
+
+    private func senderAvatar(_ actor: ConversationActor?, _ isAgent: Bool) -> AvatarView {
+        if let room = model.room, let actor {
+            let kind = actor.kind == "agent" ? "agent" : "user"
+            let participant = room.participants?.first { $0.kind == kind && $0.id == actor.id }
+            return AvatarView(name: actor.name, locator: AvatarLocator(
+                id: actor.id, kind: kind, version: participant?.avatarVersion, roomID: room.id
+            ), size: 22)
+        }
+        if isAgent {
+            return AvatarView(name: model.agent.displayName, locator: AvatarLocator(
+                id: model.agent.id, kind: "agent", version: model.agent.avatarVersion
+            ), size: 22)
+        }
+        let profile = avatarStore?.currentProfile
+        return AvatarView(name: profile?.displayName ?? String(localized: "You"), locator: AvatarLocator(
+            id: profile?.userId ?? roomPrincipal ?? "", kind: "user", version: profile?.avatarVersion
+        ), size: 22)
     }
 
     @ViewBuilder
@@ -839,7 +889,8 @@ struct ConversationView: View {
                     1,
                     ConversationModel.maxImagesPerMessage - model.draftImages.count
                 ),
-                matching: .any(of: [.images, .videos])
+                matching: .any(of: [.images, .videos]),
+                preferredItemEncoding: .current
             )
             .fullScreenCover(isPresented: $showsCamera) {
                 CameraPicker { photo in
@@ -875,8 +926,8 @@ struct ConversationView: View {
                 model.addFile(Data(), named: url.lastPathComponent)
                 continue
             }
-            if UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true,
-               UIImage(data: data) != nil {
+            if GIFFrames.isGIF(data) || (UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
+                && UIImage(data: data) != nil) {
                 model.addImage(data)
             } else {
                 model.addFile(data, named: url.lastPathComponent)

@@ -100,15 +100,16 @@ final class ConversationModel {
     }
 
     /// Something picked for the message being written, not yet uploaded: a picture, already
-    /// converted to JPEG, or any other file, with its bytes as they are.
+    /// prepared as JPEG or GIF, or any other file, with its bytes as they are.
     struct OutgoingImage: Equatable, Sendable, Identifiable {
         let id: String
-        /// The bytes that go up. A JPEG for a picture; the file itself otherwise.
+        /// The bytes that go up: a prepared still, an original GIF, or a file.
         let jpeg: Data
         /// Not a picture: named in the composer rather than drawn, and sent as a file.
         var isFile = false
         /// A label for the server and for whoever saves the file. Never a path.
         var fileName = "image.jpg"
+        var imageContentType = "image/jpeg"
     }
 
     /// A submission this device sent, kept so a retry can reuse its identifiers.
@@ -171,6 +172,43 @@ final class ConversationModel {
     // MARK: - Observable state
 
     private(set) var machine = TurnStateMachine()
+    private(set) var reactions = ReactionState()
+    private(set) var reactionWrites: Set<String> = []
+    var reactionFailure: String?
+    private(set) var reactionsClosed = false
+    private(set) var reactionsAvailable = false
+
+    var canReact: Bool { reactionsAvailable && conversationId != nil && !roomUnavailable && !reactionsClosed }
+
+    func setReaction(eventID: String, emoji: String, add: Bool) async {
+        guard canReact, let conversationId, reactionWrites.insert(eventID).inserted else { return }
+        defer { reactionWrites.remove(eventID) }
+        do {
+            let response = try await tokens.authorized { token in
+                try await api.setReaction(origin: origin, accessToken: token, conversationId: conversationId,
+                                          eventId: eventID, emoji: emoji, add: add)
+            }
+            guard response.eventId == eventID else { return }
+            reactions.snapshot(response.reactions, for: eventID, asOf: response.reactionsAsOfSeq)
+        } catch FleetAPIError.refused(let code, _, _) {
+            switch code.rawValue {
+            case "conversation_closed":
+                reactionsClosed = true
+                reactionFailure = String(localized: "This conversation is closed.")
+            case "reaction_target_not_found":
+                reactionFailure = String(localized: "This message is no longer available.")
+            case "invalid_emoji":
+                reactionFailure = String(localized: "Choose one emoji.")
+            case "reaction_limit":
+                reactionFailure = String(localized: "This message has reached its reaction limit.")
+            default:
+                reactionFailure = String(localized: "Could not update the reaction.")
+            }
+        } catch {
+            reactionFailure = String(localized: "Could not update the reaction.")
+        }
+    }
+
     private(set) var connectionState: ConnectionState = .idle
     private(set) var limits: SessionLimits
     private(set) var conversationId: String?
@@ -416,6 +454,20 @@ final class ConversationModel {
             attachmentFailure = .tooMany
             return false
         }
+        if GIFFrames.isGIF(data) {
+            guard data.count <= Self.maxFileBytes else {
+                attachmentFailure = .fileTooLarge
+                return false
+            }
+            guard GIFFrames(data) != nil else {
+                attachmentFailure = .unreadable
+                return false
+            }
+            draftImages.append(OutgoingImage(
+                id: newIdentifier(), jpeg: data, fileName: "image.gif", imageContentType: "image/gif"
+            ))
+            return true
+        }
         guard let jpeg = prepareImage(data) else {
             attachmentFailure = .unreadable
             return false
@@ -524,7 +576,7 @@ final class ConversationModel {
                             )
                             : AttachmentDescriptor(
                                 attachmentId: attachmentId,
-                                contentType: Self.imageContentType,
+                                contentType: image.imageContentType,
                                 byteSize: image.jpeg.count
                             )
                     )
@@ -571,7 +623,6 @@ final class ConversationModel {
         return submission
     }
 
-    private nonisolated static let imageContentType = "image/jpeg"
     /// What a file is declared as. The server records its own choice and never this one.
     private nonisolated static let fileContentType = "application/octet-stream"
     private nonisolated static let fileKind = "file"
@@ -581,7 +632,7 @@ final class ConversationModel {
         if let uploaded = uploadedAttachmentIds[image.id] {
             return uploaded
         }
-        let contentType = image.isFile ? Self.fileContentType : Self.imageContentType
+        let contentType = image.isFile ? Self.fileContentType : image.imageContentType
         let body = ReserveAttachmentBody(
             kind: image.isFile ? Self.fileKind : "image",
             contentType: contentType,
@@ -712,7 +763,12 @@ final class ConversationModel {
         if draftImages.isEmpty {
             draftImages = previous.attachments.compactMap { reference in
                 images.data(for: reference.attachmentId).map {
-                    OutgoingImage(id: newIdentifier(), jpeg: $0)
+                    let gif = GIFFrames.isGIF($0)
+                    return OutgoingImage(
+                        id: newIdentifier(), jpeg: $0,
+                        fileName: gif ? "image.gif" : "image.jpg",
+                        imageContentType: gif ? "image/gif" : "image/jpeg"
+                    )
                 }
             }
         }
@@ -911,6 +967,7 @@ final class ConversationModel {
                 do {
                     let page = try await history(conversationId: open.conversationId, beforeSeq: beforeSeq)
                     guard !Task.isCancelled else { return .retry }
+                    applyReactions(page)
                     let events = backwardEvents(page, beforeSeq: beforeSeq)
                     for event in events { applyThreadEvent(event) }
                     oldestLoadedSeq = events.first?.seq
@@ -1161,6 +1218,7 @@ final class ConversationModel {
         do {
             let page = try await history(conversationId: conversationId, beforeSeq: beforeSeq)
             guard !Task.isCancelled, oldestLoadedSeq == beforeSeq else { return }
+            applyReactions(page)
             let events = backwardEvents(page, beforeSeq: beforeSeq)
             if let oldest = events.first?.seq {
                 machine.prependHistory(events)
@@ -1254,7 +1312,13 @@ final class ConversationModel {
         return false
     }
 
+    private func applyReactions(_ page: CatchUpResponse) {
+        if page.reactionsAsOfSeq != nil { reactionsAvailable = true }
+        reactions.apply(page)
+    }
+
     private func apply(_ page: CatchUpResponse) {
+        applyReactions(page)
         if page.gap != nil {
             // Comes first in the response and is rendered first: history expired beneath the
             // cursor, and the separator is how the person finds out.
@@ -1275,6 +1339,10 @@ final class ConversationModel {
     }
 
     private func applyLive(_ event: ConversationEvent) {
+        if let update = event.reactionUpdate, let seq = event.seq {
+            reactionsAvailable = true
+            reactions.apply(update, seq: seq)
+        }
         guard applyThreadEvent(event) else { return }
         if let seq = event.seq {
             lastAppliedSeq = max(lastAppliedSeq, seq)
@@ -1380,6 +1448,7 @@ extension ConversationModel {
                 self.searchError = true
                 return
             }
+            self.applyReactions(page)
             let updated = DetachedHistory(
                 events: older ? page.events + history.events : history.events + page.events,
                 hasOlder: older ? page.hasMore && !page.events.isEmpty : history.hasOlder,
@@ -1422,6 +1491,7 @@ extension ConversationModel {
                 )
             }
             guard isCurrentSearch(generation) else { return }
+            applyReactions(page)
             let window = DetachedHistory(
                 events: page.events, hasOlder: page.hasOlder == true, hasNewer: page.hasNewer == true,
                 nextAfterSeq: page.nextAfterSeq

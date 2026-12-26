@@ -40,6 +40,7 @@ struct RootView: View {
         // Every screen under here asks through this when it is about to send something that
         // cannot be undone. With the switch off it answers yes without asking anyone.
         .environment(\.confirmOwner, confirmOwner)
+        .environment(\.avatarStore, appEnvironment.avatars)
         // The paths outlive the tabs, so a screen opened under one sign-in must not reappear
         // under the next.
         .onChange(of: appEnvironment.controlPlane.map { ObjectIdentifier($0) }) { _, _ in
@@ -124,6 +125,9 @@ struct RootView: View {
             // Who can be chatted with, read once up front: an agent's screen offers its thread
             // only when it is on this list, and the Chat tab opens with it already there.
             await appEnvironment.chat?.load()
+        }
+        .task(id: appEnvironment.avatars.map(ObjectIdentifier.init)) {
+            _ = try? await appEnvironment.avatars?.profile()
         }
     }
 

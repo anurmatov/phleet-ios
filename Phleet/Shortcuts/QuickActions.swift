@@ -226,7 +226,7 @@ struct QuickActions {
     private static func isAgentMessage(_ payload: EventPayload) -> Bool {
         switch payload {
         case .turnFinal(let answer):
-            return !answer.text.isEmpty || !answer.attachments.isEmpty
+            return !answer.reactionOnly && (!answer.text.isEmpty || !answer.attachments.isEmpty)
         case .turnRecoveredAnswer(let answer):
             return !answer.text.isEmpty || !answer.attachments.isEmpty
         default:

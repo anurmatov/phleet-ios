@@ -12,6 +12,8 @@ enum LaunchArguments {
     /// A launch argument rather than a build gate: this codebase has exactly one `#if DEBUG`,
     /// `make lint` fails on a second, and a UI test runs against the app as built.
     static let scriptedBackend = "-phleet-scripted-backend"
+    static let scriptedMedia = "-phleet-scripted-media"
+    static let scriptedReduceMotion = "-phleet-scripted-reduce-motion"
 
     /// Exact-request journeys through the production gate view, still using synthetic data.
     static let humanInputChoice = "-phleet-human-input-choice"

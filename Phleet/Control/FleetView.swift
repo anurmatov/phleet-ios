@@ -342,6 +342,9 @@ struct AgentRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
+            AvatarView(name: agent.title, locator: AvatarLocator(
+                id: agent.id, kind: "agent", version: agent.avatarVersion
+            ))
             Image(systemName: agent.health.symbolName)
                 .foregroundStyle(agent.health.tint)
                 .frame(width: symbolColumn)

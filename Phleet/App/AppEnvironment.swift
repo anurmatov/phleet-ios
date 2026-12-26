@@ -47,6 +47,7 @@ final class AppEnvironment {
     private(set) var runs: RunsModel?
 
     /// Notifications for this sign-in. Built and torn down with `controlPlane`.
+    private(set) var avatars: AvatarStore?
     private(set) var pushNotifications: PushNotificationsModel?
 
     /// Who can be chatted with, and a thread with each. Built and torn down with `controlPlane`.
@@ -250,6 +251,13 @@ final class AppEnvironment {
         let generation = UUID()
         sessionGeneration = generation
         activeTokens = tokens
+        avatars?.evict()
+        let avatarSession = ControlTransport.makeSession()
+        let scriptedAvatars = scriptedSetupCode != nil
+        avatars = AvatarStore(origin: origin, tokens: tokens, serviceToken: credential.serviceToken) { request in
+            if scriptedAvatars { return try ScriptedAvatarTransport.send(request) }
+            return try await avatarSession.data(for: request)
+        }
         isSigningOut = false
         tokens.onDeviceRevoked = { [weak self] in
             guard let self, self.sessionGeneration == generation else { return }
@@ -425,6 +433,8 @@ final class AppEnvironment {
         sessionGeneration = UUID()
         activeTokens?.invalidateSession()
         activeTokens = nil
+        avatars?.evict()
+        avatars = nil
         isSigningOut = false
         controlPlane?.stop()
         controlPlane = nil
