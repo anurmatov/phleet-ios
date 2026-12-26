@@ -250,6 +250,31 @@ struct QuickActions {
         }
     }
 
+    /// Publish eligible recipients before the optional activity lookup finishes.
+    @MainActor
+    func shareRecipients(
+        onListed: ([ChatAgent], DeviceCredential) -> Void
+    ) async throws -> [ConversationSummary]? {
+        let session = try await signIn()
+        let chat = makeChatAPI(session.credential.serviceToken)
+        async let activity = try? chat.conversations(origin: session.origin, accessToken: session.token)
+        let list: ChatAgentList
+        do {
+            list = try await controlAPI.chatAgents(session.connection)
+        } catch ControlAPIError.unauthorized {
+            throw Failure.signedOut
+        } catch {
+            throw Failure.unreachable
+        }
+        guard isCurrent(session.credential) else { throw Failure.signedOut }
+        onListed(list.available ? list.agents : [], session.credential)
+        return (await activity)?.conversations
+    }
+
+    func isCurrent(_ credential: DeviceCredential) -> Bool {
+        (try? credentialStore.load())?.isSameSignIn(as: credential) == true
+    }
+
     // MARK: - Widget cards
 
     /// Lists available widget cards from the orchestrator. Returns `[]` on older servers without `/api/widgets`.
@@ -294,7 +319,8 @@ struct QuickActions {
     func send(
         _ text: String,
         images: [Data] = [],
-        toAgentNamed agentName: String
+        toAgentNamed agentName: String,
+        expectedSignIn: DeviceCredential? = nil
     ) async throws {
         guard text.utf8.count <= SessionLimits.documentedDefaults.inboundTextBytes else {
             throw Failure.tooLong
@@ -303,6 +329,9 @@ struct QuickActions {
             throw Failure.gifTooLarge
         }
         let session = try await signIn()
+        if let expectedSignIn, !session.credential.isSameSignIn(as: expectedSignIn) {
+            throw Failure.signedOut
+        }
         let chatAPI = makeChatAPI(session.credential.serviceToken)
 
         do {

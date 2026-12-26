@@ -15,13 +15,19 @@ extension EnvironmentValues {
 struct AvatarView: View {
     let name: String
     let locator: AvatarLocator
-    var size: CGFloat = 30
+    var size: CGFloat
 
     @Environment(\.avatarStore) private var store
 
     private struct LoadKey: Equatable {
         let store: ObjectIdentifier?
         let locator: AvatarLocator
+    }
+
+    init(name: String, locator: AvatarLocator, size: CGFloat = 30) {
+        self.name = name
+        self.locator = locator
+        self.size = size
     }
 
     var body: some View {

@@ -94,6 +94,7 @@ final class AppEnvironment {
     /// Chat doubles, when a test or the scripted backend supplies them. Otherwise the real ones
     /// are built at sign-in, for the address and service token the credential names.
     private let scriptedActivity: Bool
+    private let messageSuggestions: MessageSuggestions?
     private let injectedChatAPI: FleetAPIClient?
     private let injectedChatStream: ConversationStream?
 
@@ -118,6 +119,7 @@ final class AppEnvironment {
         preferences: PreferenceStore? = nil,
         ownerCheck: OwnerCheck? = nil,
         glance: GlanceRefresher? = nil,
+        messageSuggestions: MessageSuggestions? = nil,
         launchArguments: [String] = ProcessInfo.processInfo.arguments,
         launchEnvironment: [String: String] = ProcessInfo.processInfo.environment
     ) {
@@ -130,6 +132,7 @@ final class AppEnvironment {
         self.legacyCredentialStore = legacyCredentialStore ?? double?.legacyCredentialStore
             ?? KeychainLegacyCredentialStore()
         self.scriptedActivity = double != nil && launchArguments.contains(LaunchArguments.scriptedActivity)
+        self.messageSuggestions = messageSuggestions ?? (api == nil && double == nil ? MessageSuggestions.live() : nil)
         self.injectedChatAPI = api ?? double?.api
         self.injectedChatStream = stream ?? double?.stream
 
@@ -249,6 +252,9 @@ final class AppEnvironment {
             return
         }
         controlPlane?.stop()
+        if let previous = self.credential, !previous.isSameSignIn(as: credential) {
+            messageSuggestions?.clear()
+        }
 
         if activeTokens !== tokens { activeTokens?.invalidateSession() }
         let generation = UUID()
@@ -330,7 +336,7 @@ final class AppEnvironment {
                     clientInstanceId: clientInstanceId, limits: limits, room: room
                 )
             }
-        ) { agent, limits in
+        ) { [weak self] agent, limits in
             ConversationModel(
                 api: chatAPI,
                 stream: chatStream,
@@ -338,7 +344,16 @@ final class AppEnvironment {
                 origin: origin,
                 agent: agent,
                 clientInstanceId: clientInstanceId,
-                limits: limits
+                limits: limits,
+                onMessageSent: { [weak self] recipient in
+                    guard let self, self.sessionGeneration == generation else { return }
+                    let version = recipient.avatarVersion ?? self.controlPlane?.agent(named: recipient.agentName)?.avatarVersion
+                    let avatar = self.avatars?.data(for: AvatarLocator(id: recipient.id, kind: "agent", version: version))
+                    self.messageSuggestions?.donate(to: recipient, avatar: avatar) { [weak self] in
+                        guard let self, self.sessionGeneration == generation else { return false }
+                        return (try? self.credentialStore.load())?.isSameSignIn(as: credential) == true
+                    }
+                }
             )
         }
 
@@ -423,7 +438,7 @@ final class AppEnvironment {
         }
 
         guard sessionGeneration == generation else { return }
-        tearDown()
+        let cleanup = tearDown()
         do {
             if let stored = try credentialStore.load(), stored.isSameSignIn(as: credential) {
                 try credentialStore.delete()
@@ -435,9 +450,11 @@ final class AppEnvironment {
         // After the credential is gone, not before: a widget redrawn while it was still there
         // would go on showing a fleet this phone has just signed out of.
         glance.refresh()
+        await cleanup?.value
     }
 
-    private func tearDown() {
+    @discardableResult
+    private func tearDown() -> Task<Void, Never>? {
         sessionGeneration = UUID()
         activeTokens?.invalidateSession()
         activeTokens = nil
@@ -464,6 +481,7 @@ final class AppEnvironment {
         signedInLogStream = nil
         credential = nil
         serverProfile = nil
+        return messageSuggestions?.clear()
     }
 
     // MARK: - Drafts

@@ -378,6 +378,7 @@ final class ConversationModel {
     /// Attachment identifiers by picked image, so a send that is tried again does not upload
     /// the same bytes twice.
     private var uploadedAttachmentIds: [String: String] = [:]
+    private let onMessageSent: ((ChatAgent) -> Void)?
 
     init(
         api: FleetAPIClient,
@@ -388,6 +389,7 @@ final class ConversationModel {
         clientInstanceId: String,
         limits: SessionLimits = .documentedDefaults,
         room: ConversationSummary? = nil,
+        onMessageSent: ((ChatAgent) -> Void)? = nil,
         clock: MonotonicClock = SystemMonotonicClock(),
         newIdentifier: @escaping () -> String = ClientIdentifier.random,
         randomFraction: @escaping () -> Double = { Double.random(in: 0...1) },
@@ -402,6 +404,7 @@ final class ConversationModel {
         self.origin = origin
         self.agent = agent
         self.room = room
+        self.onMessageSent = onMessageSent
         self.clientInstanceId = clientInstanceId
         self.limits = limits
         self.clock = clock
@@ -806,6 +809,7 @@ final class ConversationModel {
                 )
             }
             sendFailure = nil
+            if room == nil { onMessageSent?(agent) }
             // The receipt is what joins this device's echo to the row the server wrote: its
             // `acceptedSeq` is the seq of that submission's `submission.text`. A send that ended
             // without one stays unconfirmed until a retry's receipt resolves it.

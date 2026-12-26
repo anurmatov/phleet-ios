@@ -127,6 +127,10 @@ targets:
       - path: PhleetShare/PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: Phleet/Sharing/ShareModel.swift
+      - path: Phleet/Sharing/MessageSuggestions.swift
+      - path: Phleet/Avatars/AvatarStore.swift
+      - path: Phleet/Avatars/AvatarView.swift
+      - path: Phleet/Credentials/AccessTokenHolder.swift
       - path: Phleet/Support/AccessibilityIdentifier.swift
       - path: Phleet/Shortcuts/QuickActions.swift
       - path: Phleet/Credentials/CredentialStore.swift
@@ -148,6 +152,8 @@ targets:
       - path: Phleet/Protocol
       - path: Phleet/Conversation/ImagePreparation.swift
       - path: Phleet/Resources/Localizable.xcstrings
+    dependencies:
+      - sdk: Intents.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.anvarlab.phleet.share

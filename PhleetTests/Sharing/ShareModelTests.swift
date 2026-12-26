@@ -1,3 +1,4 @@
+import Intents
 import XCTest
 @testable import Phleet
 
@@ -12,7 +13,9 @@ final class ShareModelTests: XCTestCase {
         control: FakeControlAPI = FakeControlAPI(),
         chat: FakeFleetAPI = FakeFleetAPI(),
         text: String = "",
-        preferences: UserDefaults? = nil
+        preferences: UserDefaults? = nil,
+        suggestedAgentName: String? = nil,
+        suggestions: MessageSuggestions? = nil
     ) -> ShareModel {
         var identifiers = ["submission-id", "idempotency-key"]
         let actions = QuickActions(
@@ -22,7 +25,11 @@ final class ShareModelTests: XCTestCase {
             newIdentifier: { identifiers.isEmpty ? "extra" : identifiers.removeFirst() }
         )
         // Empty bytes stand for something that is not an image; anything else passes through.
-        return ShareModel(actions: actions, text: text, preferences: preferences, prepareImage: { $0.isEmpty ? nil : $0 })
+        return ShareModel(
+            actions: actions, text: text, preferences: preferences,
+            suggestedAgentName: suggestedAgentName, suggestions: suggestions,
+            prepareImage: { $0.isEmpty ? nil : $0 }
+        )
     }
 
     private func listing(_ agents: [ChatAgent]) -> FakeControlAPI {
@@ -44,6 +51,61 @@ final class ShareModelTests: XCTestCase {
         model.selectedAgentName = "reviewer"
         await model.loadAgents()
         XCTAssertEqual(model.selectedAgent, reviewer, "reading the list again keeps the choice")
+    }
+
+    func testRecipientsSortByMainDMActivityThenByName() async {
+        let planner = ChatAgent(agentName: "planner", displayName: "Planner")
+        let editor = ChatAgent(agentName: "editor", displayName: "Editor")
+        let reader = ChatAgent(agentName: "reader", displayName: "Reader")
+        let chat = FakeFleetAPI()
+        func thread(_ agent: ChatAgent, _ seconds: TimeInterval, id: String,
+                    kind: String? = nil, externalRef: String = "main") -> ConversationSummary {
+            ConversationSummary(conversationId: id, agent: agent.agentName, externalRef: externalRef,
+                                nextSeq: 10, lastActivityAt: Date(timeIntervalSince1970: seconds), kind: kind)
+        }
+        chat.conversationsResults = [.success(.init(conversations: [
+            thread(builder, 20, id: "builder"),
+            thread(reviewer, 30, id: "reviewer"),
+            thread(editor, 20, id: "editor"),
+            thread(reader, 80, id: "room", kind: "room"),
+            thread(planner, 90, id: "other", externalRef: "other")
+        ], protocolVersion: ProtocolVersion.current))]
+        let model = makeModel(control: listing([reader, editor, builder, planner, reviewer]), chat: chat)
+
+        await model.loadAgents()
+
+        XCTAssertEqual(model.listedAgents, [reviewer, builder, editor, planner, reader])
+        XCTAssertEqual(model.selectedAgent, reviewer)
+    }
+
+    func testAnUnavailableActivityFeedKeepsTheServerOrderAndAllowsSending() async {
+        let chat = FakeFleetAPI()
+        chat.conversationsResults = [.failure(FleetAPIError.transport("offline"))]
+        let model = makeModel(control: listing([reviewer, builder]), chat: chat, text: "hello")
+
+        await model.loadAgents()
+
+        XCTAssertEqual(model.listedAgents, [reviewer, builder])
+        XCTAssertEqual(model.selectedAgent, reviewer)
+        XCTAssertTrue(model.canSend)
+        await model.send()
+        XCTAssertEqual(model.sending, .sent(agentName: "Reviewer"))
+    }
+
+    func testSuggestedRecipientOverridesRememberedRecipientWhenStillEligible() async throws {
+        let suite = "PhleetShareTests.\(UUID())"
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        preferences.set(builder.agentName, forKey: "share.lastAgentName")
+        let model = makeModel(control: listing([builder, reviewer]), preferences: preferences,
+                              suggestedAgentName: reviewer.agentName)
+        await model.loadAgents()
+        XCTAssertEqual(model.selectedAgent, reviewer)
+
+        let missing = makeModel(control: listing([builder]), preferences: preferences,
+                                suggestedAgentName: reviewer.agentName)
+        await missing.loadAgents()
+        XCTAssertEqual(missing.selectedAgent, builder)
     }
 
     func testOnlySuccessfulSendRemembersAnAgentAndMissingAgentFallsBack() async throws {
@@ -146,6 +208,7 @@ final class ShareModelTests: XCTestCase {
         XCTAssertEqual(
             chat.calls,
             [
+                .conversations,
                 .openConversation(externalRef: "main", agent: "reviewer", clientInstanceId: "instance-1"),
                 .reserveAttachment(
                     conversationId: "conversation-1",
@@ -162,6 +225,43 @@ final class ShareModelTests: XCTestCase {
             ]
         )
         XCTAssertEqual(chat.submittedAttachments, [[SubmissionAttachmentRef(attachmentId: "attachment-1")]])
+    }
+
+    func testAcceptedSendDonatesRecipientMetadataAndSignOutDeletesSuggestions() async throws {
+        var donated: [INInteraction] = []
+        var deletions = 0
+        let suggestions = MessageSuggestions(donate: { donated.append($0) }, deleteAll: { deletions += 1 })
+        let model = makeModel(control: listing([builder]), text: "private message", suggestions: suggestions)
+        await model.loadAgents()
+        XCTAssertTrue(donated.isEmpty)
+
+        await model.send()
+
+        XCTAssertEqual(donated.count, 1)
+        let interaction = try XCTUnwrap(donated.first)
+        let intent = try XCTUnwrap(interaction.intent as? INSendMessageIntent)
+        XCTAssertEqual(interaction.direction, .outgoing)
+        XCTAssertEqual(intent.conversationIdentifier, builder.agentName)
+        XCTAssertEqual(intent.speakableGroupName?.spokenPhrase, builder.displayName)
+        XCTAssertNil(intent.content)
+
+        let chat = FakeFleetAPI()
+        chat.submitResults = [.failure(FleetAPIError.transport("offline"))]
+        let failed = makeModel(control: listing([builder]), chat: chat, text: "not sent", suggestions: suggestions)
+        await failed.loadAgents()
+        await failed.send()
+        XCTAssertEqual(donated.count, 1)
+
+        let environment = AppEnvironment(
+            credentialStore: InMemoryCredentialStore(credential: .fixture),
+            legacyCredentialStore: InMemoryLegacyCredentialStore(),
+            api: FakeFleetAPI(), stream: FakeConversationStream(),
+            controlAPI: FakeControlAPI(), controlStream: FakeControlLiveStream(),
+            controlLogStream: FakeAgentLogStream(), pushSystem: FakePushSystem(),
+            messageSuggestions: suggestions, launchArguments: [], launchEnvironment: [:]
+        )
+        await environment.signOut()
+        XCTAssertEqual(deletions, 1)
     }
 
     func testASendThatDidNotCompleteSaysSoAndCanBeTriedByThePerson() async {

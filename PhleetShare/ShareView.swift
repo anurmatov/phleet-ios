@@ -101,6 +101,11 @@ struct ShareView: View {
             model.selectedAgentName = agent.agentName
         } label: {
             HStack {
+                AvatarView(name: agent.displayName, locator: AvatarLocator(
+                    id: agent.id, kind: "agent", version: agent.avatarVersion
+                ))
+                .environment(\.avatarStore, model.avatars)
+                .accessibilityHidden(true)
                 Text(verbatim: agent.displayName)
                     .foregroundStyle(.primary)
                 Spacer()
