@@ -371,6 +371,15 @@ final class ControlActionsSmokeTests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 10))
         captureHumanInput(app, name: mode + "-confirm")
         send.tap()
+        // A SpringBoard banner can swallow the tap. Retry only if the app still offers
+        // the same confirmation: sending disables it, and a completed attempt removes it.
+        let confirmationGone = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: send
+        )
+        if XCTWaiter.wait(for: [confirmationGone], timeout: 5) == .timedOut,
+           send.isHittable, send.isEnabled {
+            send.tap()
+        }
         XCTAssertTrue(element(in: app, .fleetNoGates).waitForExistence(timeout: 30))
     }
 
