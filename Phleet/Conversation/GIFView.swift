@@ -20,7 +20,7 @@ struct GIFFrames {
     var count: Int { CGImageSourceGetCount(source) }
 
     static func isGIF(_ data: Data) -> Bool {
-        data.starts(with: "GIF87a".utf8) || data.starts(with: "GIF89a".utf8)
+        ImagePreparation.isGIF(data)
     }
 
     init?(_ data: Data) {

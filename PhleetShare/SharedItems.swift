@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// Reads what another app handed over: text, a web address, images.
 ///
 /// Whatever arrives is someone else's data and is treated as such. An address is kept only when
-/// it opens a web page; an image is only bytes until `ShareModel` has re-encoded it; anything
+/// it opens a web page; image preparation belongs to `ShareModel`; anything
 /// else is left where it was.
 enum SharedItems {
 
@@ -27,6 +27,10 @@ enum SharedItems {
                     var image = await imageData(from: provider)
                     if image == nil, provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                         image = await fileImageData(from: provider)
+                        if provider.hasItemConformingToTypeIdentifier(UTType.gif.identifier),
+                           let data = image, !ImagePreparation.isGIF(data) {
+                            image = nil
+                        }
                     }
                     model.add(image: image ?? Data())
                 }
@@ -60,15 +64,21 @@ enum SharedItems {
         let concrete = provider.registeredTypeIdentifiers.first {
             $0 != image && UTType($0)?.conforms(to: .image) == true
         }
-        let identifiers = [image] + (concrete.map { [$0] } ?? [])
+        // Asking for public.image first can return a single UIImage for an animated GIF.
+        let isGIF = provider.hasItemConformingToTypeIdentifier(UTType.gif.identifier)
+        let identifiers = isGIF ? [UTType.gif.identifier] : [image] + (concrete.map { [$0] } ?? [])
+        func accepts(_ data: Data) -> Bool {
+            if ImagePreparation.isGIF(data) { return true } // Let the model report the size limit without decoding.
+            return !isGIF && isImage(data)
+        }
 
         for identifier in identifiers {
             let item: Data? = await withCheckedContinuation { continuation in
                 provider.loadItem(forTypeIdentifier: identifier, options: nil) { @Sendable item, _ in
-                    continuation.resume(returning: imageBytes(from: item))
+                    continuation.resume(returning: imageBytes(from: item, allowImageObject: !isGIF))
                 }
             }
-            if let item, isImage(item) { return item }
+            if let item, accepts(item) { return item }
 
             let file: Data? = await withCheckedContinuation { continuation in
                 _ = provider.loadFileRepresentation(forTypeIdentifier: identifier) { @Sendable url, _ in
@@ -76,14 +86,14 @@ enum SharedItems {
                     continuation.resume(returning: url.flatMap { readFile($0) })
                 }
             }
-            if let file, isImage(file) { return file }
+            if let file, accepts(file) { return file }
 
             let data: Data? = await withCheckedContinuation { continuation in
                 _ = provider.loadDataRepresentation(forTypeIdentifier: identifier) { @Sendable data, _ in
                     continuation.resume(returning: data)
                 }
             }
-            if let data, isImage(data) { return data }
+            if let data, accepts(data) { return data }
         }
         return nil
     }
@@ -105,8 +115,8 @@ enum SharedItems {
         return CGImageSourceGetCount(source) > 0
     }
 
-    private static func imageBytes(from item: NSSecureCoding?) -> Data? {
-        if let image = item as? UIImage { return image.pngData() }
+    private static func imageBytes(from item: NSSecureCoding?, allowImageObject: Bool) -> Data? {
+        if allowImageObject, let image = item as? UIImage { return image.pngData() }
         if let url = item as? URL { return readFile(url) }
         return item as? Data
     }

@@ -914,7 +914,8 @@ struct ConversationView: View {
     /// Takes what the file picker returned. A picture goes the way a picked photo does, so the
     /// agent is shown it; anything else goes as the file it is.
     private func addFiles(_ result: Result<[URL], Error>) {
-        guard case .success(let urls) = result else { return }
+        guard case .success(let urls) = result, model.beginAttachmentPreparation() else { return }
+        defer { model.finishAttachmentPreparation() }
         for url in urls {
             // A picked file is outside this app's own storage: access is asked for, used for
             // the one read, and given back.
@@ -942,7 +943,6 @@ struct ConversationView: View {
         guard model.beginAttachmentPreparation() else { return }
         pickerTask = Task {
             defer { model.finishAttachmentPreparation() }
-            var videoTooLarge = false
             for item in items {
                 guard !Task.isCancelled else { return }
                 if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
@@ -950,7 +950,7 @@ struct ConversationView: View {
                     guard !Task.isCancelled else { return }
                     switch video {
                     case .ready(let data)?: model.addFile(data, named: "video.mp4")
-                    case .tooLarge?: videoTooLarge = true
+                    case .tooLarge?: model.reportAttachmentTooLarge()
                     case nil: model.addFile(Data(), named: "video.mp4")
                     }
                 } else {
@@ -959,7 +959,6 @@ struct ConversationView: View {
                     model.addImage(data)
                 }
             }
-            if videoTooLarge, !Task.isCancelled { model.reportVideoTooLarge() }
         }
     }
 

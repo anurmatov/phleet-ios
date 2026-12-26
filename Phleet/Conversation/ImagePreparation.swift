@@ -12,6 +12,10 @@ enum ImagePreparation {
     /// The server's limit for one attachment.
     static let maxBytes = 8 * 1024 * 1024
 
+    static func isGIF(_ data: Data) -> Bool {
+        data.starts(with: "GIF87a".utf8) || data.starts(with: "GIF89a".utf8)
+    }
+
     /// The longest side sent. A screenshot stays legible at this size and a twelve-megapixel
     /// photo stops costing megabytes of upload for detail no model reads.
     static let maxSide: CGFloat = 2048

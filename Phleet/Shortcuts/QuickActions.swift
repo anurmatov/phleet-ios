@@ -23,6 +23,8 @@ struct QuickActions {
         case tooLong
         /// This server has images switched off. Nothing was sent.
         case imagesUnsupported
+        /// An original GIF exceeds the limit for one attachment.
+        case gifTooLarge
         /// The server said no.
         case refused
     }
@@ -286,7 +288,7 @@ struct QuickActions {
     /// and is not tried again here: trying again under new identifiers is how one message
     /// becomes two turns, and a shortcut has no screen on which to show the first.
     ///
-    /// `images` are JPEG bytes, already prepared. Each goes up to a slot reserved for it before
+    /// `images` are prepared JPEGs or unmodified GIFs. Each goes up to a slot reserved for it before
     /// the message that names it, as the thread's own screen does it; one that does not go up
     /// sends nothing.
     func send(
@@ -296,6 +298,9 @@ struct QuickActions {
     ) async throws {
         guard text.utf8.count <= SessionLimits.documentedDefaults.inboundTextBytes else {
             throw Failure.tooLong
+        }
+        guard !images.contains(where: { ImagePreparation.isGIF($0) && $0.count > ImagePreparation.maxBytes }) else {
+            throw Failure.gifTooLarge
         }
         let session = try await signIn()
         let chatAPI = makeChatAPI(session.credential.serviceToken)
@@ -311,16 +316,18 @@ struct QuickActions {
 
             var attachments: [SubmissionAttachmentRef] = []
             for image in images {
+                let gif = ImagePreparation.isGIF(image)
+                let contentType = gif ? "image/gif" : "image/jpeg"
                 let reservation = try await chatAPI.reserveAttachment(
                     origin: session.origin,
                     accessToken: session.token,
                     conversationId: conversation.conversationId,
                     body: ReserveAttachmentBody(
                         kind: "image",
-                        contentType: "image/jpeg",
+                        contentType: contentType,
                         byteSize: image.count,
                         sha256: ImagePreparation.sha256Hex(image),
-                        fileName: "image.jpg"
+                        fileName: gif ? "image.gif" : "image.jpg"
                     )
                 )
                 // The reservation's own token, used once, and never the sign-in.
@@ -328,7 +335,7 @@ struct QuickActions {
                     origin: session.origin,
                     uploadToken: reservation.uploadToken,
                     attachmentId: reservation.attachmentId,
-                    contentType: "image/jpeg",
+                    contentType: contentType,
                     data: image
                 )
                 attachments.append(SubmissionAttachmentRef(attachmentId: reservation.attachmentId))

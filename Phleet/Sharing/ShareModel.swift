@@ -43,11 +43,12 @@ final class ShareModel {
     /// What will be sent: the shared text and address to begin with, then whatever is typed.
     var text: String
 
-    /// The shared images, converted and ready to go up.
+    /// The shared images, ready to go up. GIFs stay in their original format.
     private(set) var images: [Data] = []
 
     /// Shared images that could not be read as images, or were more than a message carries.
     private(set) var skippedImageCount = 0
+    private(set) var skippedOversizedGIF = false
 
     init(
         actions: QuickActions,
@@ -109,11 +110,16 @@ final class ShareModel {
     /// Adds one shared image, converted to what the server takes. One that cannot be read, or
     /// that is one too many, is counted and said rather than dropped silently.
     func add(image data: Data) {
-        guard images.count < Self.maxImages, let jpeg = prepareImage(data) else {
+        let gif = ImagePreparation.isGIF(data)
+        if gif, data.count > ImagePreparation.maxBytes {
+            skippedOversizedGIF = true
+            return
+        }
+        guard images.count < Self.maxImages, let prepared = gif ? data : prepareImage(data) else {
             skippedImageCount += 1
             return
         }
-        images.append(jpeg)
+        images.append(prepared)
     }
 
     /// Sends once. A send that did not complete is not tried again under new identifiers: the
@@ -144,6 +150,7 @@ extension QuickActions.Failure {
         case .agentUnavailable: return "shortcut.failure.agentUnavailable"
         case .tooLong: return "shortcut.failure.tooLong"
         case .imagesUnsupported: return "shortcut.failure.imagesUnsupported"
+        case .gifTooLarge: return "conversation.attachment.failure.fileTooLarge"
         case .refused: return "shortcut.failure.refused"
         }
     }

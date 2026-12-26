@@ -296,6 +296,7 @@ final class ConversationModel {
     /// The images of the message being sent are on their way up.
     private(set) var isUploading = false
     private(set) var isPreparingAttachments = false
+    private var batchAttachmentTooLarge = false
 
     /// Learned from a refusal: this server takes no images. The picker is withdrawn and the
     /// composer says why, rather than offering something that cannot work.
@@ -312,10 +313,13 @@ final class ConversationModel {
     func beginAttachmentPreparation() -> Bool {
         guard canAddImage else { return false }
         isPreparingAttachments = true
+        batchAttachmentTooLarge = false
         return true
     }
 
     func finishAttachmentPreparation() {
+        if batchAttachmentTooLarge { attachmentFailure = .fileTooLarge }
+        batchAttachmentTooLarge = false
         isPreparingAttachments = false
     }
 
@@ -456,7 +460,7 @@ final class ConversationModel {
         }
         if GIFFrames.isGIF(data) {
             guard data.count <= Self.maxFileBytes else {
-                attachmentFailure = .fileTooLarge
+                reportAttachmentTooLarge()
                 return false
             }
             guard GIFFrames(data) != nil else {
@@ -495,7 +499,7 @@ final class ConversationModel {
             return false
         }
         guard data.count <= Self.maxFileBytes else {
-            attachmentFailure = .fileTooLarge
+            reportAttachmentTooLarge()
             return false
         }
         draftImages.append(
@@ -509,7 +513,8 @@ final class ConversationModel {
         return true
     }
 
-    func reportVideoTooLarge() {
+    func reportAttachmentTooLarge() {
+        if isPreparingAttachments { batchAttachmentTooLarge = true }
         attachmentFailure = .fileTooLarge
     }
 
