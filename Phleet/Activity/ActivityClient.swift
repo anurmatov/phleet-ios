@@ -12,12 +12,14 @@ struct ActivitySession: Decodable {
 enum ActivityAccessError: Error { case notOwner }
 
 struct ActivitySocket {
-    let frames: AsyncThrowingStream<ActivityItem, Error>
+    let frames: AsyncThrowingStream<ActivityFrame, Error>
     let close: () -> Void
 }
 
 @MainActor
 protocol ActivityReading {
+    func checkOwner() async throws
+    func stream(_ query: ActivityQuery, before: String?) async throws -> ActivityStreamPage
     func page(_ query: ActivityQuery, before: Int64?) async throws -> ActivityPage
     func steps(_ id: Int64, after: Int) async throws -> ActivityStepsPage
     func open() async throws -> ActivitySocket
@@ -42,6 +44,16 @@ struct ActivityClient: ActivityReading {
         if let before { parameters.append(URLQueryItem(name: "before", value: String(before))) }
         return try await authorized {
             try await get("/api/activity", connection: $0, query: parameters)
+        }
+    }
+
+    func stream(_ query: ActivityQuery, before: String?) async throws -> ActivityStreamPage {
+        var parameters = [URLQueryItem(name: "filter", value: query.filter.rawValue),
+                          URLQueryItem(name: "limit", value: "100")]
+        if let agent = query.agent { parameters.append(URLQueryItem(name: "agent", value: agent)) }
+        if let before { parameters.append(URLQueryItem(name: "before", value: before)) }
+        return try await authorized {
+            try await get("/api/activity/stream", connection: $0, query: parameters)
         }
     }
 
@@ -78,7 +90,7 @@ struct ActivityClient: ActivityReading {
                 throw error
             }
 
-            let frames = AsyncThrowingStream<ActivityItem, Error> { continuation in
+            let frames = AsyncThrowingStream<ActivityFrame, Error> { continuation in
                 let pump = Task {
                     do {
                         while !Task.isCancelled {
@@ -88,7 +100,7 @@ struct ActivityClient: ActivityReading {
                             case .data(let bytes): data = bytes
                             @unknown default: continue
                             }
-                            if let card = ActivityFrame.decode(data) { continuation.yield(card) }
+                            if let frame = ActivityFrame.decode(data) { continuation.yield(frame) }
                         }
                         continuation.finish()
                     } catch {
@@ -138,7 +150,7 @@ struct ActivityClient: ActivityReading {
     private func get<T: Decodable>(
         _ path: String, connection: ControlConnection, query: [URLQueryItem] = []
     ) async throws -> T {
-        let request = try ControlRequest.make(connection: connection, method: "GET", percentEncodedPath: path, query: query)
+        let request = try ControlRequest.make(connection: connection, method: "GET", percentEncodedPath: path, percentEncodedQuery: query)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ControlAPIError.transport("non-HTTP response") }
         if let failure = URLSessionControlAPIClient.failure(status: http.statusCode, body: data) { throw failure }

@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 
 @MainActor
@@ -7,6 +8,10 @@ final class ActivityModel {
     private var generation = 0
     private var readEpoch = 0
     private var reading: [Int64: Int] = [:]
+    private var mode: ActivityMode = .cards
+    private var bufferedStreamFrames: [ActivityFrame]?
+    private(set) var stream = ActivityStreamState(query: ActivityQuery())
+
     private(set) var state = ActivityFeedState(query: ActivityQuery())
     private(set) var details: [Int64: ActivityDetail] = [:]
     private(set) var expanded: Set<Int64> = []
@@ -17,11 +22,13 @@ final class ActivityModel {
 
     init(client: ActivityReading) { self.client = client }
 
-    func follow(_ query: ActivityQuery) async {
+    func follow(_ query: ActivityQuery, mode: ActivityMode = .cards) async {
         generation += 1
         let visit = generation
-        if state.query != query {
+        if state.query != query || self.mode != mode {
+            self.mode = mode
             state = ActivityFeedState(query: query)
+            stream = ActivityStreamState(query: query)
             details = [:]
             expanded = []
         }
@@ -29,6 +36,8 @@ final class ActivityModel {
         while current(visit) {
             refreshing = true
             readEpoch += 1
+            loadingMore = false
+            bufferedStreamFrames = nil
             do {
                 let socket = try await client.open()
                 defer { socket.close() }
@@ -39,13 +48,21 @@ final class ActivityModel {
 
                 // The receive pump buffers frames while REST reads the replacement snapshot and
                 // expanded cards. Apply only newer revisions after those reads.
-                for try await card in socket.frames {
+                for try await frame in socket.frames {
                     guard current(visit) else { return }
                     retry = 1
-                    state.apply(card)
-                    updateOpenRuns(with: card)
-                    if expanded.contains(card.id), card.rev > (details[card.id]?.item?.rev ?? -1) {
-                        await loadDetail(card.id)
+                    if bufferedStreamFrames != nil {
+                        bufferedStreamFrames?.append(frame)
+                    } else if mode == .stream {
+                        if let id = applyStreamFrame(frame) {
+                            try await backfillStreamItem(id, visit: visit, epoch: readEpoch)
+                        }
+                    } else if case .item(let card) = frame {
+                        state.apply(card)
+                        updateOpenRuns(with: card)
+                        if expanded.contains(card.id), card.rev > (details[card.id]?.item?.rev ?? -1) {
+                            await loadDetail(card.id)
+                        }
                     }
                 }
             } catch ActivityAccessError.notOwner {
@@ -66,11 +83,21 @@ final class ActivityModel {
         var active: [ActivityItem] = []
         var activeCursor: Int64?
         repeat {
-            let page = try await client.page(ActivityQuery(filter: .active, agent: query.agent), before: activeCursor)
+            let page = try await client.page(ActivityQuery(filter: .active), before: activeCursor)
             try Task.checkCancellation()
             active += page.items
             activeCursor = page.nextBefore
         } while activeCursor != nil
+
+        if mode == .stream {
+            var activeCards = ActivityFeedState(query: query)
+            activeCards.replace(active: active, feed: [], nextBefore: nil)
+            let snapshot = try await readStream(query, cards: activeCards.cards)
+            guard current(visit) else { return }
+            state = activeCards
+            stream = snapshot
+            return
+        }
 
         var feed: [ActivityItem] = []
         var cursor: Int64?
@@ -108,13 +135,91 @@ final class ActivityModel {
         detailFailures = errors
     }
 
+    private func readStream(_ query: ActivityQuery, cards: [Int64: ActivityItem]) async throws -> ActivityStreamState {
+        let oldest = stream.chronological.first?.id
+        var snapshot = ActivityStreamState(query: query)
+        var count = 0
+        repeat {
+            let before = snapshot.nextBefore
+            let page = try await client.stream(query, before: before)
+            try Task.checkCancellation()
+            snapshot.append(page, cards: cards)
+            count += page.entries.count
+            if page.entries.isEmpty || page.nextBefore == before || page.entries.contains(where: { $0.id == oldest }) {
+                break
+            }
+        } while oldest != nil && count < 500 && snapshot.nextBefore != nil
+        return snapshot
+    }
+
+    /// An Errors card can arrive without a corresponding step (for example, a lease timeout).
+    private func applyStreamFrame(_ frame: ActivityFrame) -> Int64? {
+        switch frame {
+        case .item(let card):
+            let previous = state.cards[card.id]
+            guard card.rev > (previous?.rev ?? -1) else { return nil }
+            state.apply(card)
+            stream.apply(card)
+            if stream.query.filter == .errors, stream.query.matches(card),
+               previous.map({ stream.query.matches($0) }) != true {
+                return card.id
+            }
+        case .step(let step):
+            stream.apply(step, card: state.cards[step.itemId])
+        }
+        return nil
+    }
+
+    private func backfillStreamItem(_ id: Int64, visit: Int, epoch: Int) async throws {
+        guard current(visit), epoch == readEpoch,
+              let item = state.cards[id], stream.query.matches(item) else { return }
+        let detail = try await readDetail(id, prior: nil)
+        guard current(visit), epoch == readEpoch,
+              let latest = state.cards[id], stream.query.matches(latest) else { return }
+        for step in detail.steps {
+            stream.apply(ActivityStreamEntry(step: step, card: latest), card: latest)
+        }
+    }
+
+    private func loadOlderStream() async {
+        guard !refreshing, !loadingMore, let before = stream.nextBefore else { return }
+        let visit = generation
+        let epoch = readEpoch
+        let query = stream.query
+        loadingMore = true
+        bufferedStreamFrames = []
+        do {
+            let page = try await client.stream(query, before: before)
+            if current(visit), epoch == readEpoch, !refreshing {
+                stream.append(page, cards: state.cards)
+            }
+        } catch ActivityAccessError.notOwner {
+            if current(visit), epoch == readEpoch { clearRestrictedFeed() }
+        } catch {
+            if current(visit), epoch == readEpoch { failed = true }
+        }
+        guard visit == generation, epoch == readEpoch else { return }
+        let frames = bufferedStreamFrames ?? []
+        bufferedStreamFrames = nil
+        loadingMore = false
+        let backfills = Set(frames.compactMap { applyStreamFrame($0) })
+        do {
+            for id in backfills { try await backfillStreamItem(id, visit: visit, epoch: epoch) }
+        } catch ActivityAccessError.notOwner {
+            if current(visit), epoch == readEpoch { clearRestrictedFeed() }
+        } catch {
+            if current(visit), epoch == readEpoch { failed = true }
+        }
+    }
+
     func loadMore() async {
+        if mode == .stream { await loadOlderStream(); return }
         guard !refreshing, !loadingMore, let before = state.nextBefore else { return }
         let visit = generation
         let epoch = readEpoch
         let query = state.query
         loadingMore = true
-        defer { loadingMore = false }
+        defer { if visit == generation, epoch == readEpoch { loadingMore = false } }
         do {
             let page = try await client.page(query, before: before)
             guard current(visit), epoch == readEpoch, !refreshing, state.nextBefore == before else { return }
@@ -186,6 +291,9 @@ final class ActivityModel {
     private func clearRestrictedFeed() {
         generation += 1
         state = ActivityFeedState(query: state.query)
+        stream = ActivityStreamState(query: state.query)
+        bufferedStreamFrames = nil
+        loadingMore = false
         details = [:]
         expanded = []
         failed = true
