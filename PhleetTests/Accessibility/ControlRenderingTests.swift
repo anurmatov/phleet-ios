@@ -17,6 +17,7 @@ final class ControlRenderingTests: XCTestCase {
     private func assertRenders(
         _ view: some View,
         _ label: String,
+        compactWidth: CGFloat = 390,
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
@@ -24,7 +25,7 @@ final class ControlRenderingTests: XCTestCase {
             let renderer = ImageRenderer(
                 content: view
                     .environment(\.dynamicTypeSize, size)
-                    .frame(width: 390)
+                    .frame(width: size.isAccessibilitySize ? 390 : compactWidth)
             )
             renderer.scale = 1
 
@@ -164,7 +165,8 @@ final class ControlRenderingTests: XCTestCase {
         for (label, quota) in snapshots {
             assertRenders(
                 ProviderQuotaRow(quota: quota, now: reference),
-                "a provider quota row (\(label))"
+                "a provider quota tile (\(label))",
+                compactWidth: 132
             )
         }
     }

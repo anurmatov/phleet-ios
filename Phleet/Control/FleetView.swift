@@ -21,6 +21,7 @@ struct FleetView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isShowingConnection = false
     @State private var query = ""
     @State private var activityModel: ActivityModel?
@@ -29,6 +30,13 @@ struct FleetView: View {
     private struct ActivityVisit: Equatable {
         let phase: ScenePhase
         let instance: String
+    }
+
+    init(model: ControlPlaneModel, credential: DeviceCredential, push: PushNotificationsModel?, memory: MemoryModel? = nil) {
+        self.model = model
+        self.credential = credential
+        self.push = push
+        self.memory = memory
     }
 
     var body: some View {
@@ -184,11 +192,20 @@ struct FleetView: View {
         let quotas = model.quotas.filter { ListSearch.matches($0, query: query) }
         if !quotas.isEmpty {
             Section {
-                let referenceDate = Date()
-                ForEach(quotas) { quota in
-                    ProviderQuotaRow(quota: quota, now: referenceDate)
-                        .accessibilityIdentifier(AccessibilityIdentifier.fleetQuota.identifier)
+                let columns = Array(
+                    repeating: GridItem(.flexible(minimum: 0), spacing: 8, alignment: .topLeading),
+                    count: dynamicTypeSize.isAccessibilitySize ? 1 : 2
+                )
+                TimelineView(.periodic(from: .now, by: 60)) { tick in
+                    LazyVGrid(columns: columns, spacing: 8) {
+                        ForEach(quotas) { quota in
+                            ProviderQuotaRow(quota: quota, now: tick.date)
+                                .accessibilityIdentifier(AccessibilityIdentifier.fleetQuota.identifier)
+                        }
+                    }
                 }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             } header: {
                 Text("fleet.quotas.title")
             }
@@ -411,6 +428,7 @@ struct ProviderQuotaRow: View {
 
     let quota: ProviderQuota
     let now: Date
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(quota: ProviderQuota, now: Date = Date()) {
         self.quota = quota
@@ -419,54 +437,49 @@ struct ProviderQuotaRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    headerTitle
-                    Spacer(minLength: 8)
-                    statusIndicator
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    headerTitle
-                    statusIndicator
-                }
-            }
+            Text(verbatim: quota.displayName)
+                .font(.headline)
 
-            if let plan = quota.trimmedPlan {
-                Text(verbatim: plan)
-                    .font(.caption)
+            let subtitle = [quota.profile, quota.trimmedPlan].compactMap { $0 }.joined(separator: " · ")
+            if !subtitle.isEmpty {
+                Text(verbatim: subtitle)
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .truncationMode(.middle)
             }
 
-            ForEach(Array(quota.windows.enumerated()), id: \.offset) { _, window in
-                ProviderQuotaWindowRow(window: window, now: now)
+            Label {
+                Text(verbatim: quota.status.localizedLabel)
+            } icon: {
+                Image(systemName: quota.tone.symbolName)
+                    .accessibilityHidden(true)
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(quota.tone.tint)
+
+            if !quota.windows.isEmpty {
+                let columns = Array(
+                    repeating: GridItem(.flexible(minimum: 0), spacing: 4, alignment: .top),
+                    count: dynamicTypeSize.isAccessibilitySize || quota.windows.count == 1 ? 1 : 2
+                )
+                LazyVGrid(columns: columns, spacing: 6) {
+                    ForEach(Array(quota.windows.enumerated()), id: \.offset) { _, window in
+                        ProviderQuotaRing(window: window, now: now)
+                    }
+                }
             }
 
             if let asOf = quota.asOfText(now: now) {
                 Text(verbatim: asOf)
-                    .font(.caption)
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
             }
         }
+        .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Self.spokenLabel(for: quota, now: now))
-    }
-
-    private var headerTitle: some View {
-        Text(verbatim: quota.headerTitle)
-            .font(.headline)
-    }
-
-    private var statusIndicator: some View {
-        HStack(spacing: 4) {
-            Image(systemName: quota.tone.symbolName)
-                .accessibilityHidden(true)
-            Text(verbatim: quota.status.localizedLabel)
-        }
-        .font(.footnote.weight(.medium))
-        .foregroundStyle(quota.tone.tint)
     }
 
     /// One spoken summary: provider (+ plan), status, each window, and snapshot age.
@@ -477,6 +490,8 @@ struct ProviderQuotaRow: View {
             var windowParts = [window.localizedLabel]
             if let remaining = window.remainingPercent {
                 windowParts.append(ProviderQuotaFormat.remainingText(percent: remaining))
+            } else {
+                windowParts.append(ProviderQuotaStatus.unknown("").localizedLabel)
             }
             if let reset = window.resetText(now: now) {
                 windowParts.append(reset)
@@ -490,37 +505,68 @@ struct ProviderQuotaRow: View {
     }
 }
 
-private struct ProviderQuotaWindowRow: View {
-
+private struct ProviderQuotaRing: View {
     let window: ProviderQuotaWindow
     let now: Date
 
+    @ScaledMetric(relativeTo: .caption) private var diameter: CGFloat = 44
+
+    init(window: ProviderQuotaWindow, now: Date) {
+        self.window = window
+        self.now = now
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(verbatim: window.localizedLabel)
-                    .font(.subheadline)
-                Spacer(minLength: 8)
+        VStack(spacing: 3) {
+            ZStack {
+                Circle().strokeBorder(.quaternary, lineWidth: 4)
                 if let remaining = window.remainingPercent {
-                    Text(verbatim: ProviderQuotaFormat.remainingText(percent: remaining))
-                        .font(.footnote.monospacedDigit())
-                        .foregroundStyle(window.tone.tint)
+                    if remaining > 0 {
+                        Circle()
+                            .trim(from: 0, to: CGFloat(remaining) / 100)
+                            .stroke(window.tone.tint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .padding(2)
+                    }
+
+                    Text(Double(remaining) / 100, format: .percent.precision(.fractionLength(0)))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 5)
+                } else {
+                    Text(verbatim: "—")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
+            .frame(width: diameter, height: diameter)
 
-            if let remaining = window.remainingPercent {
-                ProgressView(value: Double(remaining), total: 100)
-                    .progressViewStyle(.linear)
-                    .tint(window.tone.tint)
-                    .accessibilityHidden(true)
-            }
-
-            if let reset = window.resetText(now: now) {
-                Text(verbatim: reset)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text(verbatim: window.compactCaption(now: now))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityHidden(true)
+    }
+}
+
+extension ProviderQuotaWindow {
+    /// The spoken label still uses the full window name and reset phrasing.
+    func compactCaption(now: Date) -> String {
+        let label: String
+        switch kind.lowercased() {
+        case "five_hour": label = "5h"
+        case "seven_day": label = "7d"
+        default: label = localizedLabel
+        }
+        guard let resetsAt else { return label }
+        let remaining = resetsAt.timeIntervalSince(now)
+        let reset = remaining > 0
+            ? ProviderQuotaFormat.shortSpan(seconds: remaining).replacingOccurrences(of: " ", with: "")
+            : resetText(now: now) ?? ""
+        return "\(label) · \(reset)"
     }
 }
 
