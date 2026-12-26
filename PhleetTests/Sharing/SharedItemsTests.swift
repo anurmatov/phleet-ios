@@ -91,13 +91,14 @@ final class SharedItemsTests: XCTestCase {
         let chat = FakeFleetAPI()
         let model = gifModel(chat: chat)
         await model.loadAgents()
+        let recipientLookupCalls = chat.calls
 
         await SharedItems.load(providers: [provider], into: model)
         XCTAssertTrue(model.skippedOversizedGIF)
         XCTAssertTrue(model.images.isEmpty)
         XCTAssertFalse(model.canSend)
         await model.send()
-        XCTAssertTrue(chat.calls.isEmpty)
+        XCTAssertEqual(chat.calls, recipientLookupCalls, "rejecting the GIF must not open, upload or submit")
     }
 
     private func gifModel(chat: FakeFleetAPI) -> ShareModel {
