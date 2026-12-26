@@ -57,6 +57,32 @@ final class RoomWireTests: XCTestCase {
         XCTAssertNil(direct["targetSubmissionId"])
     }
 
+    func testTitleOnlyPatchOmitsListsEvenWhenDirectoryChanged() throws {
+        let original = ConversationSummary(
+            conversationId: "room-1", agent: "", externalRef: "", nextSeq: 1,
+            kind: "room", title: "Planning", agents: ["agent-1"], members: ["owner", "person-1"]
+        )
+        let body = RoomBody(title: "New title", memberIds: ["owner"], agentNames: [])
+        let patch = try fields(body.omittingUnchanged(
+            from: original, selectedMembers: ["owner", "person-1"], selectedAgents: ["agent-1"]
+        ))
+        XCTAssertEqual(Set(patch.keys), ["protocol", "title"])
+        XCTAssertEqual(patch["title"] as? String, "New title")
+    }
+
+    func testParticipantPatchOmitsUntouchedTitleAndKeepsExplicitEmptyAgents() throws {
+        let original = ConversationSummary(
+            conversationId: "room-1", agent: "", externalRef: "", nextSeq: 1,
+            kind: "room", title: "Planning", agents: ["agent-1"], members: ["owner"]
+        )
+        let body = RoomBody(title: "Planning", memberIds: ["owner"], agentNames: [])
+        let patch = try fields(body.omittingUnchanged(
+            from: original, selectedMembers: ["owner"], selectedAgents: []
+        ))
+        XCTAssertEqual(Set(patch.keys), ["protocol", "agentNames"])
+        XCTAssertEqual(patch["agentNames"] as? [String], [])
+    }
+
     func testRoomPushRoutesByConversationIDAndHasChatFallback() {
         XCTAssertEqual(PushDestination.destination(in: [
             "phleet": ["kind": "room", "conversationId": "room-1"]

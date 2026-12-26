@@ -97,13 +97,18 @@ struct RoomSettingsView: View {
         guard let owner = model.principalId, !busy else { return }
         let allowedMembers = Set((model.ownerDirectory ?? []).map(\.id))
         let allowedAgents = Set(model.agents.map(\.id))
-        let body = RoomBody(
-            title: title.trimmingCharacters(in: .whitespacesAndNewlines),
-            memberIds: members.intersection(allowedMembers).union([owner]).sorted(),
-            agentNames: agents.intersection(allowedAgents).sorted()
-        )
-        guard !body.title.isEmpty, body.title.utf16.count <= 120,
-              body.memberIds.count <= 20, body.agentNames.count <= 10 else { return }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let memberIds = members.intersection(allowedMembers).union([owner]).sorted()
+        let agentNames = agents.intersection(allowedAgents).sorted()
+        guard !trimmedTitle.isEmpty, trimmedTitle.utf16.count <= 120,
+              memberIds.count <= 20, agentNames.count <= 10 else { return }
+        let fullBody = RoomBody(title: trimmedTitle, memberIds: memberIds, agentNames: agentNames)
+        let body = room.map { fullBody.omittingUnchanged(from: $0, selectedMembers: members, selectedAgents: agents) }
+            ?? fullBody
+        if body.title == nil, body.memberIds == nil, body.agentNames == nil {
+            dismiss()
+            return
+        }
         busy = true
         defer { busy = false }
         do {

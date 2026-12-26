@@ -2,9 +2,23 @@ import Foundation
 
 struct RoomBody: Encodable {
     let protocolVersion = ProtocolVersion.current
-    let title: String
-    let memberIds: [String]
-    let agentNames: [String]
+    let title: String?
+    let memberIds: [String]?
+    let agentNames: [String]?
+
+    func omittingUnchanged(
+        from original: ConversationSummary,
+        selectedMembers: Set<String>,
+        selectedAgents: Set<String>
+    ) -> RoomBody {
+        // Compare the raw selections from the sheet, not the filtered outgoing lists.
+        // A directory change alone does not mean the owner edited a participant list.
+        RoomBody(
+            title: title == original.title ? nil : title,
+            memberIds: selectedMembers == Set(original.members ?? []) ? nil : memberIds,
+            agentNames: selectedAgents == Set(original.agents ?? []) ? nil : agentNames
+        )
+    }
 
     enum CodingKeys: String, CodingKey {
         case protocolVersion = "protocol"
