@@ -28,24 +28,29 @@ struct ChatView: View {
                 Section("Rooms") {
                     ForEach(model.rooms) { room in
                         NavigationLink(value: RoomRoute(id: room.id)) {
-                            VStack(alignment: .leading) {
-                                HStack {
-                                    if let participant = room.participants?.first(where: { $0.kind == "agent" }) {
-                                        AvatarView(name: model.agent(named: participant.id)?.displayName ?? participant.id,
-                                                   locator: AvatarLocator(id: participant.id, kind: participant.kind,
-                                                                          version: participant.avatarVersion, roomID: room.id))
-                                    } else {
-                                        AvatarView(name: room.title ?? "", locator: AvatarLocator(id: room.id, kind: "room"))
-                                    }
-                                    Text(verbatim: room.title ?? "")
+                            HStack(alignment: .center, spacing: 12) {
+                                if let participant = room.participants?.first(where: { $0.kind == "agent" }) {
+                                    AvatarView(
+                                        name: model.agent(named: participant.id)?.displayName ?? participant.id,
+                                        locator: AvatarLocator(id: participant.id, kind: participant.kind,
+                                                               version: participant.avatarVersion, roomID: room.id),
+                                        size: 40
+                                    )
+                                } else {
+                                    AvatarView(name: room.title ?? "",
+                                               locator: AvatarLocator(id: room.id, kind: "room"), size: 40)
                                 }
-                                Text("\((room.members ?? []).count) people · \((room.agents ?? []).count) agents")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                if room.muted == true { Label("Muted", systemImage: "bell.slash") }
-                                if room.nextSeq - 1 > (model.seenPositions[room.seenKey] ?? 0) {
-                                    Label("chat.agent.new", systemImage: "circle.fill")
-                                        .foregroundStyle(.tint)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: room.title ?? "")
+                                    Text("\((room.members ?? []).count) people · \((room.agents ?? []).count) agents")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    if room.muted == true { Label("Muted", systemImage: "bell.slash") }
+                                    if room.nextSeq - 1 > (model.seenPositions[room.seenKey] ?? 0) {
+                                        Label("chat.agent.new", systemImage: "circle.fill")
+                                            .foregroundStyle(.tint)
+                                    }
                                 }
                             }
                         }
@@ -201,18 +206,15 @@ struct ChatAgentRow: View {
     /// The thread's newest message, in one line. `nil` where there is none to show.
     var lastMessage: String?
 
-    @ScaledMetric(relativeTo: .body) private var symbolColumn: CGFloat = 24
-
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             AvatarView(name: agent.displayName, locator: AvatarLocator(
                 id: agent.id, kind: "agent", version: agent.avatarVersion ?? fleetAgent?.avatarVersion
-            ))
-            if let fleetAgent {
-                Image(systemName: fleetAgent.health.symbolName)
-                    .foregroundStyle(fleetAgent.health.tint)
-                    .frame(width: symbolColumn)
-                    .accessibilityHidden(true)
+            ), size: 40)
+            .overlay(alignment: .bottomTrailing) {
+                if let fleetAgent {
+                    AgentHealthBadge(health: fleetAgent.health)
+                }
             }
 
             VStack(alignment: .leading, spacing: 2) {
