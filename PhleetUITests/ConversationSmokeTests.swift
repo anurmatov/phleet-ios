@@ -68,6 +68,18 @@ final class ConversationSmokeTests: XCTestCase {
         add(screenshot)
     }
 
+    func testSharedLinkRendersACompactPreview() {
+        let app = launchAndOpenTheThread()
+        element(in: app, .conversationComposer).focusAndType("https://example.invalid/preview")
+        element(in: app, .conversationSend).tap()
+
+        let card = app.descendants(matching: .any).matching(identifier: "conversation.linkPreview").firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 30))
+        XCTAssertTrue(card.label.contains("Scripted preview"))
+        XCTAssertTrue(card.label.contains("Example"))
+        XCTAssertTrue(card.label.contains("A compact card."))
+    }
+
     /// The keyboard follows the person's last intent: up across a send they made with it up,
     /// gone on a tap outside, and **still** gone across a send they made with it down.
     ///

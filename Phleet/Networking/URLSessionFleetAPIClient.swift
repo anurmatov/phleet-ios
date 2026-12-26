@@ -52,6 +52,19 @@ final class URLSessionFleetAPIClient: FleetAPIClient {
 
     // MARK: - Routes
 
+    func linkPreview(origin: URL, accessToken: String, url: URL) async -> LinkPreview? {
+        guard let route = try? Self.routeURL(
+            origin: origin, path: "/v1/link-preview", query: [URLQueryItem(name: "url", value: url.absoluteString)]
+        ) else { return nil }
+        var request = Self.request(url: route, method: "GET", accessToken: accessToken, serviceToken: serviceToken)
+        request.timeoutInterval = 10
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await checkedData(request), response.statusCode == 200 else {
+            return nil
+        }
+        return try? decoder.decode(LinkPreview.self, from: data)
+    }
+
     func session(origin: URL, accessToken: String) async throws -> SessionResponse {
         let request = Self.request(
             url: try Self.routeURL(origin: origin, path: "/v1/session"),

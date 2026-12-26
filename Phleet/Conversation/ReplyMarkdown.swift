@@ -408,7 +408,7 @@ enum ReplyMarkdown {
         )
     }
 
-    private static func inline(_ prose: String) -> AttributedString {
+    static func inline(_ prose: String) -> AttributedString {
         guard let parsed = try? AttributedString(markdown: prose, options: options) else {
             return AttributedString(prose)
         }

@@ -172,6 +172,7 @@ struct TranscriptEntryView: View {
                 identifier: .conversationMessageBody,
                 copyActionKey: "conversation.copy.message"
             )
+            .modifier(LinkPreviewMessage(text: text))
             .frame(maxWidth: .infinity, alignment: .trailing)
         } else if record.text == nil {
             statedBody(
@@ -292,6 +293,7 @@ struct TranscriptEntryView: View {
                     .foregroundStyle(.secondary)
             } else if !reply.text.isEmpty {
                 replyBody(reply.text, actor: reply.actor)
+                    .modifier(LinkPreviewMessage(text: reply.text))
             }
             ForEach(reply.attachments) { attachment in
                 SentAttachmentView(attachment: attachment, images: images)
@@ -369,6 +371,7 @@ struct TranscriptEntryView: View {
                 copyActionKey: "conversation.copy.reply"
             )
             .foregroundStyle(.secondary)
+            .modifier(LinkPreviewMessage(text: said.text))
             if said.truncated {
                 Text("conversation.interim.truncated")
                     .font(.caption2)

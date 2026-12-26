@@ -263,6 +263,20 @@ final class SignInEnvironmentTests: XCTestCase {
         XCTAssertFalse(environment.isSigningOut)
     }
 
+    func testSignOutEvictsLinkPreviews() async throws {
+        let environment = makeEnvironment(store: InMemoryCredentialStore(credential: .fixture))
+        let cache = try XCTUnwrap(environment.linkPreviews)
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/story"))
+        let stored = await cache.load(url)
+        XCTAssertNotNil(stored)
+
+        await environment.signOut()
+
+        XCTAssertNil(environment.linkPreviews)
+        let afterSignOut = await cache.load(url)
+        XCTAssertNil(afterSignOut)
+    }
+
     func testAServerThatCannotBeToldStillSignsThisPhoneOutAndSaysSo() async throws {
         let control = FakeControlAPI()
         control.revokeResult = .failure(ControlAPIError.transport("offline"))

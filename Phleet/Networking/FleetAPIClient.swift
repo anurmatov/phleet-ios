@@ -46,6 +46,16 @@ enum FleetAPIError: Error, Equatable, Sendable {
     }
 }
 
+/// The unversioned metadata response from Comms. Optional fields may be null or absent.
+struct LinkPreview: Decodable, Equatable, Sendable {
+    let url: URL
+    var canonicalUrl: URL? = nil
+    var title: String? = nil
+    var description: String? = nil
+    var siteName: String? = nil
+    var imageUrl: URL? = nil
+}
+
 /// The chat service's HTTPS routes this app uses.
 ///
 /// Signing in is not here: the orchestrator owns it (`ControlAPIClient.registerDevice`,
@@ -56,6 +66,8 @@ enum FleetAPIError: Error, Equatable, Sendable {
 /// service token, when there is one, is the implementation's: it belongs to the address, not to
 /// the request.
 protocol FleetAPIClient {
+    func linkPreview(origin: URL, accessToken: String, url: URL) async -> LinkPreview?
+
     func setReaction(origin: URL, accessToken: String, conversationId: String,
                      eventId: String, emoji: String, add: Bool) async throws -> ReactionsResponse
 
@@ -173,6 +185,8 @@ protocol FleetAPIClient {
 }
 
 extension FleetAPIClient {
+    func linkPreview(origin: URL, accessToken: String, url: URL) async -> LinkPreview? { nil }
+
     func setReaction(origin: URL, accessToken: String, conversationId: String,
                      eventId: String, emoji: String, add: Bool) async throws -> ReactionsResponse {
         throw FleetAPIError.unexpectedStatus(501)
