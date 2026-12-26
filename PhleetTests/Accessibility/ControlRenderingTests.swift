@@ -179,6 +179,50 @@ final class ControlRenderingTests: XCTestCase {
         }
     }
 
+    func testProviderQuotaGridFillsBothCardsToTheSameBottomEdge() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let taller = ProviderQuota(provider: "claude", plan: "pro", observedAt: now)
+        let shorter = ProviderQuota(provider: "codex", observedAt: now)
+
+        // With 8 points of spacing, a 272-point grid gives each column 132 points.
+        // Near the bottom center of each card its background must still be visible.
+        let pair = try renderQuotaGrid([taller, shorter], now: now, size: .large)
+        XCTAssertTrue(try isQuotaCardDrawn(in: pair, atX: 66))
+        XCTAssertTrue(try isQuotaCardDrawn(in: pair, atX: 206))
+
+        let odd = try renderQuotaGrid([taller, shorter, ProviderQuota(provider: "gemini")], now: now, size: .large)
+        XCTAssertTrue(try isQuotaCardDrawn(in: odd, atX: 66))
+        XCTAssertFalse(try isQuotaCardDrawn(in: odd, atX: 206))
+
+        let accessible = try renderQuotaGrid([taller, shorter], now: now, size: .accessibility5)
+        XCTAssertTrue(try isQuotaCardDrawn(in: accessible, atX: 136), "the card must span the grid")
+        XCTAssertTrue(try isQuotaCardDrawn(in: accessible, atX: 206))
+    }
+
+    private func renderQuotaGrid(
+        _ quotas: [ProviderQuota], now: Date, size: DynamicTypeSize
+    ) throws -> CGImage {
+        let renderer = ImageRenderer(
+            content: ProviderQuotaGrid(quotas: quotas, now: now)
+                .environment(\.dynamicTypeSize, size)
+                .frame(width: 272)
+        )
+        renderer.scale = 1
+        return try XCTUnwrap(renderer.cgImage)
+    }
+
+    private func isQuotaCardDrawn(in image: CGImage, atX x: Int) throws -> Bool {
+        let sample = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: image.height - 3, width: 1, height: 1)))
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        return pixels[3] > 0
+    }
+
     func testTheStatusAndUpdatedLinesRender() {
         assertRenders(
             FleetStatusRow(symbolName: "wifi.slash", messageKey: "fleet.status.unreachable"),

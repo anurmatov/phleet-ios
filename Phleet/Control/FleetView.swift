@@ -22,7 +22,6 @@ struct FleetView: View {
 
     @Environment(AppEnvironment.self) private var appEnvironment
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isShowingConnection = false
     @State private var query = ""
     @State private var activityModel: ActivityModel?
@@ -203,17 +202,8 @@ struct FleetView: View {
         let quotas = model.quotas.filter { ListSearch.matches($0, query: query) }
         if !quotas.isEmpty {
             Section {
-                let columns = Array(
-                    repeating: GridItem(.flexible(minimum: 0), spacing: 8, alignment: .topLeading),
-                    count: dynamicTypeSize.isAccessibilitySize ? 1 : 2
-                )
                 TimelineView(.periodic(from: .now, by: 60)) { tick in
-                    LazyVGrid(columns: columns, spacing: 8) {
-                        ForEach(quotas) { quota in
-                            ProviderQuotaRow(quota: quota, now: tick.date)
-                                .accessibilityIdentifier(AccessibilityIdentifier.fleetQuota.identifier)
-                        }
-                    }
+                    ProviderQuotaGrid(quotas: quotas, now: tick.date)
                 }
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
@@ -434,6 +424,66 @@ extension AgentHealth {
     }
 }
 
+struct ProviderQuotaGrid: View {
+    let quotas: [ProviderQuota]
+    let now: Date
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(quotas: [ProviderQuota], now: Date) {
+        self.quotas = quotas
+        self.now = now
+    }
+
+    var body: some View {
+        let columns = dynamicTypeSize.isAccessibilitySize ? 1 : 2
+        VStack(spacing: 8) {
+            ForEach(Array(stride(from: 0, to: quotas.count, by: columns)), id: \.self) { start in
+                ProviderQuotaGridRow(columns: columns) {
+                    ForEach(quotas[start..<min(start + columns, quotas.count)]) { quota in
+                        ProviderQuotaRow(quota: quota, now: now)
+                            .accessibilityIdentifier(AccessibilityIdentifier.fleetQuota.identifier)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Measure cards at their final column width, then give each the tallest card's height.
+private struct ProviderQuotaGridRow: Layout {
+    let columns: Int
+    private let spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let gaps = CGFloat(columns - 1) * spacing
+        let width: CGFloat
+        if let proposedWidth = proposal.width, proposedWidth.isFinite {
+            width = proposedWidth
+        } else {
+            let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+            width = ideal * CGFloat(columns) + gaps
+        }
+        let offer = ProposedViewSize(width: columnWidth(in: width), height: nil)
+        let height = subviews.map { $0.sizeThatFits(offer).height }.max() ?? 0
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = columnWidth(in: bounds.width)
+        for (column, card) in subviews.enumerated() {
+            card.place(
+                at: CGPoint(x: bounds.minX + CGFloat(column) * (width + spacing), y: bounds.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: width, height: bounds.height)
+            )
+        }
+    }
+
+    private func columnWidth(in width: CGFloat) -> CGFloat {
+        max(0, (width - CGFloat(columns - 1) * spacing) / CGFloat(columns))
+    }
+}
+
 /// One cloud provider's latest rate-limit snapshot: name, status, windows, and snapshot age.
 struct ProviderQuotaRow: View {
 
@@ -447,50 +497,83 @@ struct ProviderQuotaRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: quota.displayName)
-                .font(.headline)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                header
 
-            let subtitle = [quota.profile, quota.trimmedPlan].compactMap { $0 }.joined(separator: " · ")
-            if !subtitle.isEmpty {
-                Text(verbatim: subtitle)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+                let subtitle = [quota.profile, quota.trimmedPlan].compactMap { $0 }.joined(separator: " · ")
+                if !subtitle.isEmpty {
+                    Text(verbatim: subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
 
-            Label {
-                Text(verbatim: quota.status.localizedLabel)
-            } icon: {
-                Image(systemName: quota.tone.symbolName)
-                    .accessibilityHidden(true)
-            }
-            .font(.caption.weight(.medium))
-            .foregroundStyle(quota.tone.tint)
-
-            if !quota.windows.isEmpty {
-                let columns = Array(
-                    repeating: GridItem(.flexible(minimum: 0), spacing: 4, alignment: .top),
-                    count: dynamicTypeSize.isAccessibilitySize || quota.windows.count == 1 ? 1 : 2
-                )
-                LazyVGrid(columns: columns, spacing: 6) {
-                    ForEach(Array(quota.windows.enumerated()), id: \.offset) { _, window in
-                        ProviderQuotaRing(window: window, now: now)
+                if !quota.windows.isEmpty {
+                    let columns = Array(
+                        repeating: GridItem(.flexible(minimum: 0), spacing: 4, alignment: .top),
+                        count: dynamicTypeSize.isAccessibilitySize || quota.windows.count == 1 ? 1 : 2
+                    )
+                    LazyVGrid(columns: columns, spacing: 6) {
+                        ForEach(Array(quota.windows.enumerated()), id: \.offset) { _, window in
+                            ProviderQuotaRing(window: window, now: now)
+                        }
                     }
                 }
             }
 
             if let asOf = quota.asOfText(now: now) {
+                Spacer(minLength: 6)
                 Text(verbatim: asOf)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
         }
         .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Self.spokenLabel(for: quota, now: now))
+    }
+
+    @ViewBuilder
+    private var header: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            stackedHeader
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    title.lineLimit(1)
+                    Spacer(minLength: 0)
+                    statusBadge
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                stackedHeader
+            }
+        }
+    }
+
+    private var stackedHeader: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            title
+            statusBadge
+        }
+    }
+
+    private var title: some View {
+        Text(verbatim: quota.displayName)
+            .font(.headline)
+    }
+
+    private var statusBadge: some View {
+        HStack(spacing: 3) {
+            Image(systemName: quota.tone.symbolName)
+                .accessibilityHidden(true)
+            Text(verbatim: quota.status.localizedLabel)
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(quota.tone.tint)
     }
 
     /// One spoken summary: provider (+ plan), status, each window, and snapshot age.

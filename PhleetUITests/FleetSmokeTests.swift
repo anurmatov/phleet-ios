@@ -78,7 +78,7 @@ final class FleetSmokeTests: XCTestCase {
         element(in: app, .fleetConnection).tap()
 
         let turnOn = element(in: app, .pushTurnOn)
-        XCTAssertTrue(turnOn.waitForExistence(timeout: 30), "notifications are not offered")
+        scrollToSetting(turnOn, in: app)
         XCTAssertTrue(state(in: app, beginning: "Off").exists, "notifications did not start off")
         turnOn.tap()
 
@@ -189,12 +189,14 @@ final class FleetSmokeTests: XCTestCase {
         XCTAssertTrue(element(in: app, .connectionAddress).waitForExistence(timeout: 10),
                       "the connection sheet did not open")
         let signOut = element(in: app, .connectionSignOut)
-        XCTAssertTrue(signOut.waitForExistence(timeout: 30), "signing out is not offered")
-        XCTAssertTrue(signOut.isHittable, "signing out requires scrolling past other settings")
+        let about = element(in: app, .aboutOpen)
+        scrollToSetting(about, in: app)
+        scrollToSetting(signOut, in: app)
+        XCTAssertGreaterThan(signOut.frame.minY, about.frame.minY, "Sign Out should follow About")
         signOut.tap()
 
         let confirm = element(in: app, .connectionSignOutConfirm)
-        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "signing out did not ask to confirm")
+        scrollToSetting(confirm, in: app)
         confirm.tap()
 
         XCTAssertTrue(
@@ -202,6 +204,13 @@ final class FleetSmokeTests: XCTestCase {
             "signing out did not return to setup"
         )
         XCTAssertFalse(app.tabBars.buttons[AppTabs.fleetLabel].exists, "the tabs outlived the sign-in")
+    }
+
+    private func scrollToSetting(_ setting: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<4 where !setting.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(setting.isHittable)
     }
 
     private func message(in app: XCUIApplication, containing text: String) -> XCUIElement {

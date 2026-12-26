@@ -39,6 +39,10 @@ struct ControlConnectionView: View {
                     Text("connection.help")
                 }
 
+                if let avatars = appEnvironment.avatars {
+                    ProfileAvatarSection(store: avatars, fallbackID: appEnvironment.chat?.principalId)
+                }
+
                 if let push {
                     PushNotificationsSection(model: push)
                 }
@@ -47,13 +51,7 @@ struct ControlConnectionView: View {
                     OwnerConfirmationSection(model: ownerConfirmation)
                 }
 
-                signOutSection
-
                 widgetRefreshSection
-
-                if let avatars = appEnvironment.avatars {
-                    ProfileAvatarSection(store: avatars, fallbackID: appEnvironment.chat?.principalId)
-                }
 
                 Section {
                     NavigationLink {
@@ -66,6 +64,8 @@ struct ControlConnectionView: View {
                 } header: {
                     Text("about.title")
                 }
+
+                signOutSection
             }
             .navigationTitle(Text("connection.title"))
             .navigationBarTitleDisplayMode(.inline)
