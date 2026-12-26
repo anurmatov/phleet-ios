@@ -336,19 +336,14 @@ struct AgentRow: View {
 
     let agent: FleetAgent
 
-    /// One column for the state symbol, as wide at every text size as the widest of them.
-    /// Without it each symbol takes its own width and the names beside them do not line up.
-    @ScaledMetric(relativeTo: .body) private var symbolColumn: CGFloat = 24
-
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             AvatarView(name: agent.title, locator: AvatarLocator(
                 id: agent.id, kind: "agent", version: agent.avatarVersion
-            ))
-            Image(systemName: agent.health.symbolName)
-                .foregroundStyle(agent.health.tint)
-                .frame(width: symbolColumn)
-                .accessibilityHidden(true)
+            ), size: 40)
+            .overlay(alignment: .bottomTrailing) {
+                AgentHealthBadge(health: agent.health)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: agent.title)
@@ -380,6 +375,21 @@ struct AgentRow: View {
             parts.append(task)
         }
         return parts.joined(separator: ". ")
+    }
+}
+
+/// The row speaks the health status; the overlaid symbol is only its visual counterpart.
+struct AgentHealthBadge: View {
+
+    let health: AgentHealth
+
+    var body: some View {
+        Image(systemName: health.symbolName)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(health.tint)
+            .frame(width: 18, height: 18)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: Circle())
+            .accessibilityHidden(true)
     }
 }
 
