@@ -12,12 +12,35 @@ struct ChatView: View {
     var fleet: ControlPlaneModel?
 
     @Environment(AppEnvironment.self) private var appEnvironment
+    @State private var createsRoom = false
+    @State private var editsRoom: ConversationSummary?
+    @State private var roomActionFailed = false
 
     var body: some View {
         List {
             if case .failed(let failure) = model.state {
                 Section {
                     FleetStatusRow(symbolName: failure.symbolName, messageKey: failure.messageKey)
+                }
+            }
+
+            if !model.rooms.isEmpty {
+                Section("Rooms") {
+                    ForEach(model.rooms) { room in
+                        NavigationLink(value: RoomRoute(id: room.id)) {
+                            VStack(alignment: .leading) {
+                                Text(verbatim: room.title ?? "")
+                                Text("\((room.members ?? []).count) people · \((room.agents ?? []).count) agents")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                if room.muted == true { Label("Muted", systemImage: "bell.slash") }
+                                if room.nextSeq - 1 > (model.seenPositions[room.seenKey] ?? 0) {
+                                    Label("chat.agent.new", systemImage: "circle.fill")
+                                        .foregroundStyle(.tint)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -69,6 +92,47 @@ struct ChatView: View {
             }
         }
         .navigationTitle(Text("chat.title"))
+        .toolbar {
+            if model.canManageRooms {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Create Room", systemImage: "plus") { createsRoom = true }
+                }
+            }
+        }
+        .sheet(isPresented: $createsRoom) { RoomSettingsView(model: model) }
+        .navigationDestination(for: RoomRoute.self) { route in
+            if let room = model.rooms.first(where: { $0.id == route.id }),
+               let conversation = model.conversation(for: room) {
+                ConversationView(
+                    model: conversation, speech: model.speech,
+                    onSeen: { model.markSeen(key: room.seenKey, position: $0) },
+                    roomPrincipal: model.principalId, isRoomOwner: model.canManageRooms
+                )
+                .toolbar(.hidden, for: .tabBar)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu("Room Options", systemImage: "ellipsis.circle") {
+                            Button(room.muted == true ? "Unmute Room" : "Mute Room") {
+                                Task {
+                                    do { try await model.muteRoom(room.id, muted: room.muted != true) }
+                                    catch { roomActionFailed = true }
+                                }
+                            }
+                            if model.canManageRooms {
+                                Button("Room Settings") { editsRoom = room }
+                            }
+                        }
+                    }
+                }
+                .sheet(item: $editsRoom) { RoomSettingsView(model: model, room: $0) }
+                .alert("Could not update room notifications.", isPresented: $roomActionFailed) {
+                    Button("OK", role: .cancel) {}
+                }
+            } else {
+                ContentUnavailableView("Room unavailable", systemImage: "person.2.slash",
+                                       description: Text("The room was closed or you no longer have access."))
+            }
+        }
         .navigationDestination(for: ChatAgent.self) { agent in
             // The thread keeps the whole screen: the composer sits on the bottom edge, and a tab
             // bar under it would put two rows of controls where a thumb expects one.
@@ -205,4 +269,8 @@ struct ChatAgentRow: View {
         }
         return parts.joined(separator: ". ")
     }
+}
+
+struct RoomRoute: Hashable {
+    let id: String
 }

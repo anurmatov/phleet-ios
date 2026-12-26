@@ -13,6 +13,7 @@ final class CatchUpTests: XCTestCase {
         stream: FakeConversationStream,
         limits: SessionLimits = .documentedDefaults,
         identifiers: [String] = [],
+        room: ConversationSummary? = nil,
         recordSleep: @escaping (Double) -> Void = { _ in }
     ) -> ConversationModel {
         let store = InMemoryCredentialStore(
@@ -40,6 +41,7 @@ final class CatchUpTests: XCTestCase {
             agent: ChatAgent(agentName: "agent-1", displayName: "Agent one"),
             clientInstanceId: "instance-1",
             limits: limits,
+            room: room,
             clock: TestClock(),
             newIdentifier: {
                 remaining.isEmpty ? ClientIdentifier.random() : remaining.removeFirst()
@@ -1247,6 +1249,25 @@ final class CatchUpTests: XCTestCase {
 
         XCTAssertEqual(stream.attaches.count, 1)
         XCTAssertEqual(model.connectionState, .notPermitted)
+    }
+
+    func testRoom4403RefreshesListAndDisarmsFurtherAttaches() async {
+        let room = ConversationSummary(conversationId: "room-1", agent: "", externalRef: "",
+                                       nextSeq: 1, kind: "room", title: "Planning")
+        let api = FakeFleetAPI()
+        api.conversationsResults = [.success(ConversationListResponse(conversations: [room]))]
+        let stream = FakeConversationStream(scripts: [[.closed(code: 4403, reason: nil)]])
+        let model = makeModel(api: api, stream: stream, room: room)
+        var refreshes = 0
+        model.onRoomUnavailable = { refreshes += 1 }
+
+        await model.run()
+        await model.run()
+
+        XCTAssertEqual(stream.attaches.count, 1)
+        XCTAssertEqual(model.connectionState, .notPermitted)
+        XCTAssertTrue(model.roomUnavailable)
+        XCTAssertEqual(refreshes, 1)
     }
 
     func testTokenExpiryMidStreamReconnectsAndRendersTheTerminalExactlyOnce() async {

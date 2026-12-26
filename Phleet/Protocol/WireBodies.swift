@@ -108,10 +108,18 @@ struct CancelBody: Equatable, Sendable, Encodable {
 
     let protocolVersion = ProtocolVersion.current
     let scope: Scope
+    let agent: String?
+    let targetSubmissionId: String?
+
+    init(scope: Scope, agent: String? = nil, targetSubmissionId: String? = nil) {
+        self.scope = scope
+        self.agent = agent
+        self.targetSubmissionId = targetSubmissionId
+    }
 
     private enum CodingKeys: String, CodingKey {
         case protocolVersion = "protocol"
-        case scope
+        case scope, agent, targetSubmissionId
     }
 }
 
@@ -385,6 +393,17 @@ struct ConversationSearchMatch: Decodable, Equatable, Sendable {
     let kind: String
     let emittedAt: String?
     let snippet: String
+    let actor: ConversationActor?
+
+    init(seq: Int, eventId: String, kind: String, emittedAt: String?, snippet: String,
+         actor: ConversationActor? = nil) {
+        self.seq = seq
+        self.eventId = eventId
+        self.kind = kind
+        self.emittedAt = emittedAt
+        self.snippet = snippet
+        self.actor = actor
+    }
 }
 
 struct ConversationSearchResponse: ProtocolVersionedResponse, Decodable, Sendable {
@@ -496,7 +515,18 @@ struct SealedAttachmentResponse: Equatable, Sendable, Decodable {
 }
 
 /// One of the caller's conversations, as `GET /v1/conversations` lists it.
-struct ConversationSummary: Equatable, Sendable, Decodable {
+struct ConversationSummary: Equatable, Sendable, Decodable, Identifiable {
+    let kind: String?
+    let title: String?
+    let agents: [String]?
+    let members: [String]?
+    let muted: Bool?
+    let retainedFloorSeq: Int
+
+    var id: String { conversationId }
+    var isRoom: Bool { kind == "room" }
+    var seenKey: String { isRoom ? "room:" + conversationId : agent }
+
     let conversationId: String
     let agent: String
     let externalRef: String
@@ -518,6 +548,7 @@ struct ConversationSummary: Equatable, Sendable, Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case conversationId, agent, externalRef, nextSeq, lastActivityAt, lastMessage
+        case kind, title, agents, members, muted, retainedFloorSeq
     }
 
     init(
@@ -526,8 +557,16 @@ struct ConversationSummary: Equatable, Sendable, Decodable {
         externalRef: String,
         nextSeq: Int,
         lastActivityAt: Date? = nil,
-        lastMessage: LastMessage? = nil
+        lastMessage: LastMessage? = nil,
+        kind: String? = nil, title: String? = nil, agents: [String]? = nil,
+        members: [String]? = nil, muted: Bool? = nil, retainedFloorSeq: Int = 0
     ) {
+        self.kind = kind
+        self.title = title
+        self.agents = agents
+        self.members = members
+        self.muted = muted
+        self.retainedFloorSeq = retainedFloorSeq
         self.conversationId = conversationId
         self.agent = agent
         self.externalRef = externalRef
@@ -538,15 +577,24 @@ struct ConversationSummary: Equatable, Sendable, Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = container.lenient(String.self, .kind)
+        let agent = kind == "room" ? "" : try container.decode(String.self, forKey: .agent)
+        let externalRef = kind == "room" ? "" : try container.decode(String.self, forKey: .externalRef)
         self.init(
             conversationId: try container.decode(String.self, forKey: .conversationId),
-            agent: try container.decode(String.self, forKey: .agent),
-            externalRef: try container.decode(String.self, forKey: .externalRef),
+            agent: agent,
+            externalRef: externalRef,
             nextSeq: (try? container.decodeIfPresent(Int.self, forKey: .nextSeq)) ?? 0,
             lastActivityAt: (try? container.decodeIfPresent(String.self, forKey: .lastActivityAt))
                 .flatMap(ControlTimestamp.parse),
             // A line this build cannot read costs the line, never the thread.
-            lastMessage: try? container.decodeIfPresent(LastMessage.self, forKey: .lastMessage)
+            lastMessage: container.lenient(LastMessage.self, .lastMessage),
+            kind: kind,
+            title: container.lenient(String.self, .title),
+            agents: container.lenient([String].self, .agents),
+            members: container.lenient([String].self, .members),
+            muted: container.lenient(Bool.self, .muted),
+            retainedFloorSeq: container.lenient(Int.self, .retainedFloorSeq) ?? 0
         )
     }
 }

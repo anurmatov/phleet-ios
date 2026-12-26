@@ -1,5 +1,11 @@
 import Foundation
 
+struct ConversationActor: Decodable, Equatable, Sendable {
+    let kind: String
+    let id: String
+    let name: String
+}
+
 /// Who and what an event belongs to.
 ///
 /// Every field is optional. The envelope's identity is opaque to this client — it correlates on
@@ -51,6 +57,7 @@ struct ConversationEvent: Equatable, Sendable {
     let emittedAt: String?
     let kind: EventKind
     let identity: EventIdentity
+    let actor: ConversationActor?
     let payload: EventPayload
 
     init(
@@ -60,7 +67,8 @@ struct ConversationEvent: Equatable, Sendable {
         identity: EventIdentity = EventIdentity(),
         payload: EventPayload = .none,
         emittedAt: String? = nil,
-        protocolVersion: String? = ProtocolVersion.current
+        protocolVersion: String? = ProtocolVersion.current,
+        actor: ConversationActor? = nil
     ) {
         self.protocolVersion = protocolVersion
         self.eventId = eventId
@@ -68,6 +76,7 @@ struct ConversationEvent: Equatable, Sendable {
         self.emittedAt = emittedAt
         self.kind = kind
         self.identity = identity
+        self.actor = actor
         self.payload = payload
     }
 }
@@ -81,6 +90,7 @@ extension ConversationEvent: Decodable {
         case emittedAt
         case kind
         case identity
+        case actor
         case payload
     }
 
@@ -104,6 +114,7 @@ extension ConversationEvent: Decodable {
             keyedBy: PayloadKey.self,
             forKey: .payload
         )
+        actor = container.lenient(ConversationActor.self, .actor)
         payload = EventPayload(kind: decodedKind, container: payloadContainer)
     }
 

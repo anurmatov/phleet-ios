@@ -59,6 +59,10 @@ struct TranscriptEntryView: View {
     var speech: ConversationSpeech?
     var highlightedEventID: String?
     var quoteScrollEventID: String?
+    var isRoom = false
+    var roomPrincipal: String?
+    var stopRoomTurn: (() -> Void)?
+    var stoppingRoomTurn = false
 
     @State private var activityExpanded: Bool?
 
@@ -80,20 +84,31 @@ struct TranscriptEntryView: View {
             if let quoted {
                 if let onOpenQuote, !quoted.text.isEmpty {
                     Button { onOpenQuote(quoted.eventId) } label: {
-                        QuotedMessageView(quoted: quoted, agentName: agentName)
+                        QuotedMessageView(quoted: quoted, agentName: agentName, roomPrincipal: roomPrincipal)
                     }
                     .buttonStyle(.plain)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
-                    QuotedMessageView(quoted: quoted, agentName: agentName)
+                    QuotedMessageView(quoted: quoted, agentName: agentName, roomPrincipal: roomPrincipal)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) { humanBody }
+            if !isRoom || record.actor?.kind != "agent" {
+                VStack(alignment: .leading, spacing: 6) {
+                    if isRoom, let actor = record.actor {
+                        Text(verbatim: actor.senderLabel(for: roomPrincipal))
+                            .font(.caption.weight(.semibold))
+                    }
+                    humanBody
+                }
                 .modifier(TranscriptEventTarget(eventID: record.textEventId, highlighted: highlightedEventID))
+            }
 
-            stateRow
+            if !isRoom || record.actor == nil || record.textEventId != nil
+                || (!record.state.ownsProgressIndicator && record.reply == nil) {
+                stateRow
+            }
 
             if record.state.ownsProgressIndicator || !record.activitySteps.isEmpty {
                 activityCard
@@ -105,6 +120,13 @@ struct TranscriptEntryView: View {
                     .onChange(of: record.state.isTerminal) { _, ended in
                         if ended { activityExpanded = nil }
                     }
+                if let stopRoomTurn, record.state.ownsProgressIndicator {
+                    Button(role: .destructive, action: stopRoomTurn) {
+                        Label("Stop turn", systemImage: "stop.circle")
+                    }
+                    .font(.caption)
+                    .disabled(stoppingRoomTurn)
+                }
             }
 
             if let reply = record.reply {
@@ -179,15 +201,17 @@ struct TranscriptEntryView: View {
                             QuotedMessage(
                                 eventId: eventId,
                                 author: .you,
-                                text: QuotedMessage.excerpt(record.text ?? "")
+                                text: QuotedMessage.excerpt(record.text ?? ""), actor: record.actor
                             )
                         )
                     }
                 }
-                Image(systemName: stateSymbol)
-                    .imageScale(.small)
-                Text(stateKey)
-                    .font(.caption)
+                if !isRoom || record.textEventId == nil {
+                    Image(systemName: stateSymbol)
+                        .imageScale(.small)
+                    Text(stateKey)
+                        .font(.caption)
+                }
                 if let sentAt = record.sentAt {
                     Text(sentAt, style: .time)
                         .font(.caption)
@@ -221,7 +245,7 @@ struct TranscriptEntryView: View {
             .font(.body)
             .textSelection(.enabled)
             .accessibilityIdentifier(identifier.identifier)
-            .accessibilityLabel(String(localized: speaker) + ". " + text)
+            .accessibilityLabel((record.actor?.senderLabel(for: roomPrincipal) ?? String(localized: speaker)) + ". " + text)
             .accessibilityAction(named: Text(copyActionKey)) { putOnPasteboard(text) }
     }
 
@@ -230,17 +254,20 @@ struct TranscriptEntryView: View {
     ///
     /// What is spoken and what the copy action takes is the rendered text, without the Markdown
     /// punctuation — the same characters a long press and Select All would copy.
-    private func replyBody(_ text: String) -> some View {
+    private func replyBody(_ text: String, actor: ConversationActor?) -> some View {
         MarkdownBlocksView(
             text: text,
             identifier: .conversationReplyBody,
-            spokenPrefix: String(localized: "conversation.speaker.agent"),
+            spokenPrefix: actor?.senderLabel(for: roomPrincipal) ?? String(localized: "conversation.speaker.agent"),
             copyActionKey: "conversation.copy.reply"
         )
     }
 
     private func replyView(_ reply: AgentReply) -> some View {
         VStack(alignment: .leading, spacing: 4) {
+            if let actor = reply.actor {
+                Text(verbatim: actor.senderLabel(for: roomPrincipal)).font(.caption.weight(.semibold))
+            }
             if reply.isRecovered {
                 Text("conversation.recovered")
                     .font(.caption2)
@@ -253,7 +280,7 @@ struct TranscriptEntryView: View {
                     .font(.body.italic())
                     .foregroundStyle(.secondary)
             } else if !reply.text.isEmpty {
-                replyBody(reply.text)
+                replyBody(reply.text, actor: reply.actor)
             }
             ForEach(reply.attachments) { attachment in
                 SentAttachmentView(attachment: attachment, images: images)
@@ -277,6 +304,9 @@ struct TranscriptEntryView: View {
             set: { activityExpanded = $0 }
         )) {
             HStack(spacing: 6) {
+                if isRoom, let actor = record.actor {
+                    Text(verbatim: actor.senderLabel(for: roomPrincipal)).fontWeight(.semibold)
+                }
                 if record.state.ownsProgressIndicator {
                     Image(systemName: "hourglass").accessibilityHidden(true)
                     Text(activity?.activity == .tool ? "conversation.progress.tool" : "conversation.progress.working")
@@ -360,7 +390,7 @@ struct TranscriptEntryView: View {
                             QuotedMessage(
                                 eventId: eventId,
                                 author: .agent,
-                                text: QuotedMessage.excerpt(text)
+                                text: QuotedMessage.excerpt(text), actor: record.actor
                             )
                         )
                     }
@@ -468,6 +498,7 @@ struct QuotedMessageView: View {
 
     let quoted: QuotedMessage
     var agentName: String = ""
+    var roomPrincipal: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -499,6 +530,7 @@ struct QuotedMessageView: View {
     }
 
     private var author: String {
+        if let actor = quoted.actor { return actor.senderLabel(for: roomPrincipal) }
         switch quoted.author {
         case .you: return String(localized: "conversation.speaker.you")
         case .agent: return agentName.isEmpty ? String(localized: "conversation.speaker.agent") : agentName

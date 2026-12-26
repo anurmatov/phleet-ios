@@ -471,6 +471,14 @@ final class URLSessionControlAPIClient: ControlAPIClient {
 
     // MARK: - Chat
 
+    func roomMembers(_ connection: ControlConnection) async throws -> [RoomMember] {
+        let request = try ControlRequest.make(
+            connection: connection, method: "GET", percentEncodedPath: "/api/auth/users"
+        )
+        let response: RoomMemberList = try Self.decode(await perform(request), decoder)
+        return response.users.filter { $0.revokedAt == nil }
+    }
+
     func chatAgents(_ connection: ControlConnection) async throws -> ChatAgentList {
         let request = try ControlRequest.make(
             connection: connection,

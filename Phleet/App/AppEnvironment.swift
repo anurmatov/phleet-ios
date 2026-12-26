@@ -306,6 +306,13 @@ final class AppEnvironment {
                 guard let self, self.sessionGeneration == generation else { return }
                 self.widgetPreferences.saveSeenPositions(positions, for: clientInstanceId)
                 self.glance.refreshFleet()
+            },
+            makeRoom: { room, limits in
+                ConversationModel(
+                    api: chatAPI, stream: chatStream, tokens: tokens, origin: origin,
+                    agent: ChatAgent(agentName: room.seenKey, displayName: room.title ?? ""),
+                    clientInstanceId: clientInstanceId, limits: limits, room: room
+                )
             }
         ) { agent, limits in
             ConversationModel(

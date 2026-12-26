@@ -25,6 +25,8 @@ struct ConversationView: View {
 
     /// Opens this agent's own screen. `nil` where the fleet does not list it.
     var openAgent: (() -> Void)?
+    var roomPrincipal: String?
+    var isRoomOwner = false
 
     @State private var announcedCount = 0
     @State private var showsSearch = false
@@ -62,11 +64,15 @@ struct ConversationView: View {
                     .accessibilityIdentifier("conversation.search.latest")
                     .padding(.vertical, 6)
             }
-            transcript
-
-            composer(draft: draft)
+            if model.roomUnavailable {
+                ContentUnavailableView("Room unavailable", systemImage: "person.2.slash",
+                                       description: Text("The room was closed or you no longer have access."))
+            } else {
+                transcript
+                composer(draft: draft)
+            }
         }
-        .navigationTitle(Text(verbatim: model.agent.displayName))
+        .navigationTitle(Text(verbatim: model.room?.title ?? model.agent.displayName))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -161,6 +167,10 @@ struct ConversationView: View {
                     Text("Search unavailable")
                 } else if let index = model.searchIndex {
                     let count = model.searchMatches.count
+                    if model.searchMatches.indices.contains(index),
+                       let actor = model.searchMatches[index].actor {
+                        Text(verbatim: actor.senderLabel(for: roomPrincipal)).lineLimit(1)
+                    }
                     if model.hasOlderMatches { Text("\(index + 1) of \(count)+") }
                     else { Text("\(index + 1) of \(count)") }
                 } else if model.submittedQuery != nil && !model.isSearching {
@@ -251,7 +261,7 @@ struct ConversationView: View {
                             if let record = machine.record(submissionId) {
                                 TranscriptEntryView(
                                     record: record,
-                                    activity: machine.activity,
+                                    activity: model.room == nil ? machine.activity : record.roomActivity,
                                     images: model.images,
                                     sendAgain: { Task { await model.sendAgain(after: submissionId) } },
                                     quoted: machine.quoted(for: record),
@@ -263,7 +273,13 @@ struct ConversationView: View {
                                     },
                                     speech: speech.tts ? model.speechAudio : nil,
                                     highlightedEventID: model.highlightedEventID,
-                                    quoteScrollEventID: model.quoteScrollEventID
+                                    quoteScrollEventID: model.quoteScrollEventID,
+                                    isRoom: model.room != nil,
+                                    roomPrincipal: roomPrincipal,
+                                    stopRoomTurn: isRoomOwner && record.actor?.kind == "agent" ? {
+                                        Task { await model.stopRoomTurn(submissionId, owner: isRoomOwner) }
+                                    } : nil,
+                                    stoppingRoomTurn: model.roomStops.contains(submissionId)
                                 )
                             }
 
@@ -275,6 +291,9 @@ struct ConversationView: View {
                             // visible question attached and reads as a duplicate otherwise. A
                             // message the agent sent first has no label.
                             VStack(alignment: .leading, spacing: 4) {
+                                if let actor = reply.actor {
+                                    Text(verbatim: actor.senderLabel(for: roomPrincipal)).font(.caption.weight(.semibold))
+                                }
                                 if reply.isRecovered {
                                     Text("conversation.recovered")
                                         .font(.caption2)
@@ -289,7 +308,8 @@ struct ConversationView: View {
                                         identifier: .conversationReplyBody,
                                         spokenPrefix: reply.isRecovered
                                             ? String(localized: "conversation.recovered")
-                                            : String(localized: "conversation.speaker.agent"),
+                                            : (reply.actor?.senderLabel(for: roomPrincipal)
+                                               ?? String(localized: "conversation.speaker.agent")),
                                         copyActionKey: "conversation.copy.reply"
                                     )
                                 }
@@ -297,6 +317,16 @@ struct ConversationView: View {
                                     SentAttachmentView(attachment: attachment, images: model.images)
                                 }
                                 SpeechPlaybackButton(reply: reply, speech: speech.tts ? model.speechAudio : nil)
+                                if model.room != nil {
+                                    Button("Reply", systemImage: "arrowshape.turn.up.left") {
+                                        model.startReply(to: QuotedMessage(
+                                            eventId: reply.id, author: .agent,
+                                            text: QuotedMessage.excerpt(reply.text), actor: reply.actor
+                                        ))
+                                        composerFocused = true
+                                    }
+                                    .font(.caption)
+                                }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityElement(children: .contain)
@@ -514,7 +544,19 @@ struct ConversationView: View {
                     .font(.caption)
             }
 
-            stopButton
+            if model.room == nil { stopButton }
+            if let room = model.room,
+               let mention = RoomMention(draft.wrappedValue, agents: room.agents ?? []),
+               !mention.matches.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(mention.matches, id: \.self) { agent in
+                            Button("@" + agent) { draft.wrappedValue = mention.replacing(with: agent) }
+                                .buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
             composerControls(draft: draft)
 
             if model.attachmentsUnsupported {
@@ -570,7 +612,7 @@ struct ConversationView: View {
                     .imageScale(.small)
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)
-                QuotedMessageView(quoted: replyingTo, agentName: model.agent.displayName)
+                QuotedMessageView(quoted: replyingTo, agentName: model.agent.displayName, roomPrincipal: roomPrincipal)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button {
                     model.cancelReply()

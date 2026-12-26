@@ -70,6 +70,7 @@ struct AgentReply: Equatable, Sendable, Identifiable {
     /// When the server wrote it, when its event said.
     var at: Date?
     var attachments: [AttachmentDescriptor] = []
+    var actor: ConversationActor? = nil
 }
 
 /// Something the agent wrote mid-turn, before going on to a tool: part of what it said, shown in
@@ -113,6 +114,14 @@ struct QuotedMessage: Equatable, Sendable {
     /// The message in one line, cut short. Empty when the message is no longer among those this
     /// device holds: the reply is still shown as one, with nothing to quote.
     let text: String
+    let actor: ConversationActor?
+
+    init(eventId: String, author: Author, text: String, actor: ConversationActor? = nil) {
+        self.eventId = eventId
+        self.author = author
+        self.text = text
+        self.actor = actor
+    }
 
     /// How much of a message a quotation shows.
     static let maxLength = 140
@@ -162,6 +171,8 @@ struct SubmissionRecord: Equatable, Sendable, Identifiable {
     /// The `eventId` of the earlier message this one answers, when it answers one.
     var replyToEventId: String?
 
+    var actor: ConversationActor?
+    var roomActivity: TurnActivity?
     var activitySteps: [ConversationActivityStep] = []
     var activityStartedAt: Date?
     var activityEndedAt: Date?
@@ -281,6 +292,7 @@ struct TurnStateMachine: Equatable, Sendable {
 
     private var appliedEventIds: Set<String> = []
     private var hostSubmissionId: String?
+    private var roomHosts: [String: String] = [:]
     private var attachedByHost: [String: [String]] = [:]
 
     /// Submissions dispositioned `injected` before this client ever saw which turn was running.
@@ -414,21 +426,21 @@ struct TurnStateMachine: Equatable, Sendable {
                 return QuotedMessage(
                     eventId: eventId,
                     author: .you,
-                    text: QuotedMessage.excerpt(record.text ?? "")
+                    text: QuotedMessage.excerpt(record.text ?? ""), actor: record.actor
                 )
             }
             if let reply = record.reply, reply.id == eventId {
                 return QuotedMessage(
                     eventId: eventId,
                     author: .agent,
-                    text: QuotedMessage.excerpt(reply.text)
+                    text: QuotedMessage.excerpt(reply.text), actor: reply.actor
                 )
             }
             if let said = record.interim.first(where: { $0.id == eventId }) {
                 return QuotedMessage(
                     eventId: eventId,
                     author: .agent,
-                    text: QuotedMessage.excerpt(said.text)
+                    text: QuotedMessage.excerpt(said.text), actor: record.actor
                 )
             }
         }
@@ -437,7 +449,7 @@ struct TurnStateMachine: Equatable, Sendable {
                 return QuotedMessage(
                     eventId: eventId,
                     author: .agent,
-                    text: QuotedMessage.excerpt(reply.text)
+                    text: QuotedMessage.excerpt(reply.text), actor: reply.actor
                 )
             }
         }
@@ -520,14 +532,19 @@ struct TurnStateMachine: Equatable, Sendable {
         case .turnStarted:
             applyTurnStarted(event: event)
         case .turnProgress(let payload):
-            restoreRunningRecord(named: event.identity.submissionId)
-            activity = TurnActivity(
-                submissionId: event.identity.submissionId ?? hostSubmissionId,
-                activity: payload.activity,
-                toolName: payload.toolName
+            restoreRunningRecord(named: event.identity.submissionId, actor: event.actor)
+            let host = activeHost(for: event)
+            let progress = TurnActivity(
+                submissionId: event.identity.submissionId ?? host,
+                activity: payload.activity, toolName: payload.toolName
             )
+            if event.actor == nil {
+                activity = progress
+            } else if let id = progress.submissionId {
+                records[id]?.roomActivity = progress
+            }
             if payload.activity == .tool, let tool = payload.toolName, !tool.isEmpty {
-                if let id = event.identity.submissionId ?? hostSubmissionId,
+                if let id = event.identity.submissionId ?? host,
                    records[id]?.state.isTerminal == false {
                     records[id]?.recordTool(tool, id: event.eventId)
                 }
@@ -553,7 +570,8 @@ struct TurnStateMachine: Equatable, Sendable {
                         truncated: payload.truncated ?? false,
                         isRecovered: !payload.proactive,
                         at: event.emittedDate,
-                        attachments: payload.attachments
+                        attachments: payload.attachments,
+                        actor: event.actor
                     )
                 )
             )
@@ -603,6 +621,7 @@ struct TurnStateMachine: Equatable, Sendable {
             return
         }
         ensureRecord(id)
+        records[id]?.actor = event.actor
         records[id]?.text = text
         records[id]?.attachments = payload.attachments
         records[id]?.sentAt = event.emittedDate
@@ -660,16 +679,17 @@ struct TurnStateMachine: Equatable, Sendable {
         // A `submission.accepted` arriving after a terminal must not reopen the turn.
         guard records[id]?.state.isTerminal == false else { return }
 
+        records[id]?.actor = event.actor
         switch payload.disposition {
         case .ran:
             records[id]?.state = .working
-            hostSubmissionId = id
+            setHost(id, actor: event.actor)
         case .injected:
-            let host = hostSubmissionId
+            let host = activeHost(for: event)
             records[id]?.state = .attached(hostSubmissionId: host)
             if let host {
                 attachedByHost[host, default: []].append(id)
-            } else {
+            } else if event.actor == nil {
                 attachedWithUnknownHost.append(id)
             }
         case .queued:
@@ -692,7 +712,8 @@ struct TurnStateMachine: Equatable, Sendable {
         guard records[id]?.state.isTerminal == false else { return }
 
         records[id]?.state = .working
-        hostSubmissionId = id
+        records[id]?.actor = event.actor
+        setHost(id, actor: event.actor)
         if attachedByHost[id] == nil {
             attachedByHost[id] = []
         }
@@ -702,13 +723,25 @@ struct TurnStateMachine: Equatable, Sendable {
         trail = []
     }
 
+    /// Direct messages have one active host. Rooms have one per agent.
+    private func activeHost(for event: ConversationEvent) -> String? {
+        if let actor = event.actor { return roomHosts[actor.id] }
+        return hostSubmissionId
+    }
+
+    private mutating func setHost(_ id: String, actor: ConversationActor?) {
+        if let actor { roomHosts[actor.id] = id }
+        else { hostSubmissionId = id }
+    }
+
     /// A named progress or interim event is first-hand evidence of a running turn.
     /// History may start after its submission and start events.
-    private mutating func restoreRunningRecord(named id: String?) {
+    private mutating func restoreRunningRecord(named id: String?, actor: ConversationActor?) {
         guard let id, !id.isEmpty, records[id] == nil else { return }
         ensureRecord(id)
         records[id]?.state = .working
-        hostSubmissionId = id
+        records[id]?.actor = actor
+        setHost(id, actor: actor)
     }
 
     /// Puts what the agent wrote mid-turn on the row of the message it is answering.
@@ -717,8 +750,8 @@ struct TurnStateMachine: Equatable, Sendable {
     /// running until its own terminal says otherwise. Text that is empty once trimmed is nothing
     /// to show. A named turn can be restored even if its start was outside the loaded page.
     private mutating func applyTurnMessage(_ payload: TurnMessagePayload, event: ConversationEvent) {
-        restoreRunningRecord(named: event.identity.submissionId)
-        guard let id = event.identity.submissionId ?? hostSubmissionId, records[id] != nil,
+        restoreRunningRecord(named: event.identity.submissionId, actor: event.actor)
+        guard let id = event.identity.submissionId ?? activeHost(for: event), records[id] != nil,
               !payload.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             ignoredEventKinds.append(event.kind.rawValue)
             return
@@ -734,7 +767,8 @@ struct TurnStateMachine: Equatable, Sendable {
     }
 
     private mutating func applyTerminal(event: ConversationEvent) {
-        let hostId = event.identity.submissionId ?? hostSubmissionId
+        let active = activeHost(for: event)
+        let hostId = event.identity.submissionId ?? active
 
         // An event whose `identity` names a submission is first-hand evidence that submission
         // exists, so the terminal registers it if this is the first thing seen about it. Catch-up
@@ -746,13 +780,14 @@ struct TurnStateMachine: Equatable, Sendable {
         // synthesised.
         if let hostId {
             ensureRecord(hostId)
+            if let actor = event.actor { records[hostId]?.actor = actor }
         }
 
         // `turn.error` and `turn.outcome_unknown` carry no merged list, so attachment is the
         // only thing that closes a message folded into the turn they end.
         var attached = hostId.map { attachedByHost[$0] ?? [] } ?? []
-        attached.append(contentsOf: attachedWithUnknownHost)
-        if event.identity.submissionId == nil, let fallbackHost = hostSubmissionId {
+        if event.actor == nil { attached.append(contentsOf: attachedWithUnknownHost) }
+        if event.identity.submissionId == nil, let fallbackHost = active {
             attached.append(fallbackHost)
         }
 
@@ -776,6 +811,7 @@ struct TurnStateMachine: Equatable, Sendable {
             // submission are ignored rather than overwriting a resolved state.
             guard records[id]?.state.isTerminal == false else { continue }
             records[id]?.state = terminalState
+            records[id]?.roomActivity = nil
             records[id]?.activityEndedAt = event.emittedDate
             records[id]?.isAnsweredTogether = closure.isMergedGroup
             newlyClosed.insert(id)
@@ -792,7 +828,8 @@ struct TurnStateMachine: Equatable, Sendable {
                 truncated: payload.truncated ?? false,
                 isRecovered: false,
                 at: event.emittedDate,
-                attachments: payload.attachments
+                attachments: payload.attachments,
+                actor: event.actor
             )
         }
 
@@ -808,6 +845,10 @@ struct TurnStateMachine: Equatable, Sendable {
 
         if let hostId {
             attachedByHost[hostId] = []
+        }
+        if let actor = event.actor {
+            if let active, closure.closedSubmissionIds.contains(active) { roomHosts[actor.id] = nil }
+            return
         }
         attachedWithUnknownHost.removeAll()
         if let current = hostSubmissionId, closure.closedSubmissionIds.contains(current) {

@@ -23,6 +23,15 @@ final class ChatModel {
 
     private(set) var state: State = .loading
     private(set) var agents: [ChatAgent] = []
+    private(set) var rooms: [ConversationSummary] = []
+    private(set) var ownerDirectory: [RoomMember]?
+    private(set) var principalId: String?
+
+    var canManageRooms: Bool { ownerDirectory != nil && principalId != nil }
+
+    private let makeRoom: (@MainActor (ConversationSummary, SessionLimits) -> ConversationModel)?
+    @ObservationIgnored private var roomConversations: [String: ConversationModel] = [:]
+
 
     /// The limits the chat service enforces. The documented defaults until it has said.
     private(set) var limits: SessionLimits = .documentedDefaults
@@ -70,6 +79,7 @@ final class ChatModel {
         tokens: AccessTokenHolder,
         preferences: PreferenceStore = InMemoryPreferenceStore(),
         onSeenPositionsChanged: @escaping ([String: Int]) -> Void = { _ in },
+        makeRoom: (@MainActor (ConversationSummary, SessionLimits) -> ConversationModel)? = nil,
         makeConversation: @escaping @MainActor (ChatAgent, SessionLimits) -> ConversationModel
     ) {
         self.api = api
@@ -79,6 +89,7 @@ final class ChatModel {
         self.preferences = preferences
         self.seenPositions = preferences.integers(forKey: PreferenceKey.seenThreadPositions)
         self.onSeenPositionsChanged = onSeenPositionsChanged
+        self.makeRoom = makeRoom
         self.makeConversation = makeConversation
     }
 
@@ -100,6 +111,7 @@ final class ChatModel {
         }
         if state == .loaded {
             await readThreads()
+            ownerDirectory = try? await api.roomMembers(connection)
         }
     }
 
@@ -143,24 +155,32 @@ final class ChatModel {
     /// Records how far a thread has been shown. Called while its screen is open, so what was
     /// read there is not announced as new on the way back to the list.
     func markSeen(_ agent: ChatAgent, position: Int) {
-        guard position > (seenPositions[agent.agentName] ?? 0) else { return }
-        seenPositions[agent.agentName] = position
+        markSeen(key: agent.agentName, position: position)
+    }
+
+    func markSeen(key: String, position: Int) {
+        guard position > (seenPositions[key] ?? 0) else { return }
+        seenPositions[key] = position
         preferences.setIntegers(seenPositions, forKey: PreferenceKey.seenThreadPositions)
         onSeenPositionsChanged(seenPositions)
     }
 
     /// `GET /v1/conversations`, for the thread each agent has under the reference both clients
     /// use. Best effort: without it the list shows no times and no marks, and still opens.
-    private func readThreads() async {
+    func readThreads() async {
         let origin = connection.origin
         let chatAPI = self.chatAPI
         do {
             let list = try await tokens.authorized { token in
                 try await chatAPI.conversations(origin: origin, accessToken: token)
             }
+            rooms = list.conversations.filter(\.isRoom)
+            let availableIDs = Set(rooms.map(\.id))
+            roomConversations = roomConversations.filter { availableIDs.contains($0.key) }
+            for room in rooms { roomConversations[room.id]?.room = room }
             var byAgent: [String: ConversationSummary] = [:]
             for conversation in list.conversations
-            where conversation.externalRef == ConversationModel.externalRef {
+            where !conversation.isRoom && conversation.externalRef == ConversationModel.externalRef {
                 byAgent[conversation.agent] = conversation
                 if let date = conversation.lastActivityAt {
                     noteActivity(date, agentName: conversation.agent)
@@ -198,12 +218,52 @@ final class ChatModel {
             let session = try await tokens.authorized { token in
                 try await chatAPI.session(origin: origin, accessToken: token)
             }
+            principalId = session.principalId
             limits = session.limits
             speech = session.speech
             hasReadLimits = true
         } catch {
             // The documented defaults stand.
         }
+    }
+
+    func conversation(for room: ConversationSummary) -> ConversationModel? {
+        if let existing = roomConversations[room.id] { return existing }
+        guard let model = makeRoom?(room, limits) else { return nil }
+        model.onRoomUnavailable = { [weak self] in await self?.readThreads() }
+        roomConversations[room.id] = model
+        return model
+    }
+
+    func saveRoom(_ id: String?, body: RoomBody) async throws {
+        guard canManageRooms else { throw ControlAPIError.accessDenied }
+        let origin = connection.origin
+        let response = try await tokens.authorized { token in
+            try await chatAPI.saveRoom(origin: origin, accessToken: token, id: id, body: body)
+        }
+        if let index = rooms.firstIndex(where: { $0.id == response.room.id }) {
+            rooms[index] = response.room
+        } else {
+            rooms.insert(response.room, at: 0)
+        }
+        roomConversations[response.room.id]?.room = response.room
+    }
+
+    func closeRoom(_ id: String) async throws {
+        guard canManageRooms else { throw ControlAPIError.accessDenied }
+        let origin = connection.origin
+        try await tokens.authorized { token in
+            try await chatAPI.closeRoom(origin: origin, accessToken: token, id: id)
+        }
+        rooms.removeAll { $0.id == id }
+    }
+
+    func muteRoom(_ id: String, muted: Bool) async throws {
+        let origin = connection.origin
+        try await tokens.authorized { token in
+            try await chatAPI.muteRoom(origin: origin, accessToken: token, id: id, body: MuteRoomBody(muted: muted))
+        }
+        await readThreads()
     }
 
     private static func failure(for error: Error) -> ControlPlaneModel.Failure {

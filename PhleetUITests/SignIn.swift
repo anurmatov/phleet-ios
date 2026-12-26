@@ -48,8 +48,12 @@ enum SignIn {
                 )
             )
             .firstMatch
+        if !fleetContent.waitForExistence(timeout: 5),
+           connect.exists, connect.isHittable, connect.isEnabled {
+            connect.tap()
+        }
         XCTAssertTrue(
-            fleetContent.waitForExistence(timeout: 30),
+            fleetContent.waitForExistence(timeout: 25),
             "the fleet never appeared after signing in",
             file: file,
             line: line
