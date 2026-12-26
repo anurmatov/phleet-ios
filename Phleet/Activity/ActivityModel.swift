@@ -3,11 +3,10 @@ import Observation
 @MainActor
 @Observable
 final class ActivityModel {
-    private let client: ActivityClient
+    private let client: ActivityReading
     private var generation = 0
     private var readEpoch = 0
-    private var reading: Set<Int64> = []
-    private var loadedDepth = 100
+    private var reading: [Int64: Int] = [:]
     private(set) var state = ActivityFeedState(query: ActivityQuery())
     private(set) var details: [Int64: ActivityDetail] = [:]
     private(set) var expanded: Set<Int64> = []
@@ -16,7 +15,7 @@ final class ActivityModel {
     private(set) var loadingMore = false
     private(set) var failed = false
 
-    init(client: ActivityClient) { self.client = client }
+    init(client: ActivityReading) { self.client = client }
 
     func follow(_ query: ActivityQuery) async {
         generation += 1
@@ -25,7 +24,6 @@ final class ActivityModel {
             state = ActivityFeedState(query: query)
             details = [:]
             expanded = []
-            loadedDepth = 100
         }
         var retry = 1
         while current(visit) {
@@ -77,13 +75,15 @@ final class ActivityModel {
         var feed: [ActivityItem] = []
         var cursor: Int64?
         if query.filter != .active {
-            let depth = min(loadedDepth, 500)
+            let oldest = state.oldestLoadedID
             repeat {
                 let page = try await client.page(query, before: cursor)
                 try Task.checkCancellation()
                 feed += page.items
                 cursor = page.nextBefore
-            } while cursor != nil && feed.count < depth
+            } while feed.count < 500 && cursor.map { next in
+                oldest.map { next > $0 } ?? false
+            } == true
         }
         var snapshot = ActivityFeedState(query: query)
         snapshot.replace(active: active, feed: feed, nextBefore: cursor)
@@ -106,7 +106,6 @@ final class ActivityModel {
         state = snapshot
         details = updated
         detailFailures = errors
-        loadedDepth = max(100, feed.count)
     }
 
     func loadMore() async {
@@ -120,7 +119,6 @@ final class ActivityModel {
             let page = try await client.page(query, before: before)
             guard current(visit), epoch == readEpoch, !refreshing, state.nextBefore == before else { return }
             state.append(page)
-            loadedDepth += page.items.count
         } catch ActivityAccessError.notOwner {
             if current(visit) { clearRestrictedFeed() }
         } catch {
@@ -141,10 +139,13 @@ final class ActivityModel {
     }
 
     private func loadDetail(_ id: Int64) async {
-        guard reading.insert(id).inserted else { return }
-        defer { reading.remove(id) }
         let visit = generation
         let epoch = readEpoch
+        guard reading[id] != epoch else { return }
+        reading[id] = epoch
+        defer {
+            if reading[id] == epoch { reading.removeValue(forKey: id) }
+        }
         do {
             for _ in 0..<2 {
                 let detail = try await readDetail(id, prior: details[id])
@@ -155,7 +156,7 @@ final class ActivityModel {
                 if (state.cards[id]?.rev ?? -1) <= (detail.item?.rev ?? -1) { break }
             }
         } catch ActivityAccessError.notOwner {
-            if current(visit) { clearRestrictedFeed() }
+            if current(visit), epoch == readEpoch { clearRestrictedFeed() }
         } catch {
             if current(visit), epoch == readEpoch, expanded.contains(id) { detailFailures.insert(id) }
         }

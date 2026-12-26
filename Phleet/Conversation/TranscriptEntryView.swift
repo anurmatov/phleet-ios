@@ -58,6 +58,7 @@ struct TranscriptEntryView: View {
     var onReply: ((QuotedMessage) -> Void)?
     var speech: ConversationSpeech?
     var highlightedEventID: String?
+    var quoteScrollEventID: String?
 
     @State private var activityExpanded: Bool?
 
@@ -96,6 +97,11 @@ struct TranscriptEntryView: View {
 
             if record.state.ownsProgressIndicator || !record.activitySteps.isEmpty {
                 activityCard
+                    .onChange(of: quoteScrollEventID, initial: true) { _, target in
+                        if let target, record.interim.contains(where: { $0.id == target }) {
+                            activityExpanded = true
+                        }
+                    }
                     .onChange(of: record.state.isTerminal) { _, ended in
                         if ended { activityExpanded = nil }
                     }
@@ -267,7 +273,7 @@ struct TranscriptEntryView: View {
 
     private var activityCard: some View {
         ActivityDisclosure(expanded: Binding(
-            get: { record.activityIsExpanded(manual: activityExpanded, target: highlightedEventID) },
+            get: { record.activityIsExpanded(manual: activityExpanded, target: quoteScrollEventID ?? highlightedEventID) },
             set: { activityExpanded = $0 }
         )) {
             HStack(spacing: 6) {

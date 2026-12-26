@@ -64,6 +64,83 @@ final class ActivityFeedTests: XCTestCase {
     }
 
     @MainActor
+    func testReconnectReadsPastOldPageCountToFindTheOfflineCompletion() async throws {
+        let client = ReconnectingActivityReader()
+        let running = try item(101, rev: 1, status: "running")
+        let completed = try item(101, rev: 2, status: "done")
+        let old = try (102...200).reversed().map { try item(Int64($0), rev: 1, status: "done") }
+        let newer = try item(201, rev: 1, status: "done")
+        client.readPage = { [unowned client] filter, before in
+            if filter == .active {
+                return ActivityPage(items: client.opens == 1 ? [running] : [], nextBefore: nil)
+            }
+            if client.opens == 1 { return ActivityPage(items: old + [running], nextBefore: 101) }
+            if before == nil { return ActivityPage(items: [newer] + old, nextBefore: 102) }
+            XCTAssertEqual(before, 102)
+            return ActivityPage(items: [completed], nextBefore: nil)
+        }
+        let model = ActivityModel(client: client)
+        let run = Task { await model.follow(ActivityQuery()) }
+        defer { run.cancel(); client.disconnect() }
+        guard await reached({ !model.refreshing }) else { return XCTFail("Initial feed did not load") }
+        XCTAssertEqual(model.state.pinned.map(\.id), [101])
+        client.disconnect()
+
+        guard await reached({ client.opens == 2 && !model.refreshing }) else {
+            return XCTFail("Reconnect did not complete")
+        }
+        XCTAssertTrue(model.state.pinned.isEmpty)
+        XCTAssertEqual(model.state.feed.first, newer)
+        XCTAssertEqual(model.state.feed.last, completed)
+    }
+
+    @MainActor
+    func testDelayedOldExpansionCannotBlockTheBufferedTerminalStepRead() async throws {
+        let client = ReconnectingActivityReader()
+        let running = try item(7, rev: 1, status: "running")
+        let completed = try item(7, rev: 2, status: "done")
+        let first = ActivityStep(seq: 0, kind: "tool", text: "Read", truncated: false, at: running.startedAt)
+        let last = ActivityStep(seq: 1, kind: "result", text: "Done", truncated: false, at: running.updatedAt)
+        client.readPage = { _, _ in ActivityPage(items: [running], nextBefore: nil) }
+        client.bufferedOnReconnect = completed
+        let oldPage = ActivityStepsPage(item: running, steps: [first], turns: [], nextAfter: nil)
+        let finalPage = ActivityStepsPage(item: completed, steps: [last], turns: [], nextAfter: nil)
+        var delayed: CheckedContinuation<ActivityStepsPage, Never>?
+        client.readSteps = { [unowned client] id, after in
+            XCTAssertEqual(id, running.id)
+            if client.opens == 1 {
+                return await withCheckedContinuation { delayed = $0 }
+            }
+            return after == -1 ? oldPage : finalPage
+        }
+        let model = ActivityModel(client: client)
+        let run = Task { await model.follow(ActivityQuery()) }
+        defer { delayed?.resume(returning: oldPage); run.cancel(); client.disconnect() }
+        guard await reached({ !model.refreshing }) else { return XCTFail("Initial feed did not load") }
+        let expansion = Task { await model.setExpanded(running.id, true) }
+        guard await reached({ delayed != nil }) else { return XCTFail("Initial detail request did not start") }
+        client.disconnect()
+
+        guard await reached({ model.details[running.id]?.item?.rev == completed.rev }) else {
+            return XCTFail("The buffered terminal did not read the final step while the old request was pending")
+        }
+        XCTAssertEqual(model.details[running.id]?.steps, [first, last])
+        delayed?.resume(returning: oldPage)
+        delayed = nil
+        await expansion.value
+        XCTAssertEqual(model.details[running.id]?.steps, [first, last])
+    }
+
+    @MainActor
+    private func reached(_ condition: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() && ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
+    }
+
+    @MainActor
     func testMemberIsRefusedBeforeAnyFeedStepsOrSocketRequest() async throws {
         let origin = try XCTUnwrap(URL(string: "https://activity.example.invalid"))
         let config = URLSessionConfiguration.ephemeral
@@ -91,6 +168,36 @@ final class ActivityFeedTests: XCTestCase {
                 // The test transport's only successful path is the session check.
             }
         }
+    }
+}
+
+@MainActor
+private final class ReconnectingActivityReader: ActivityReading {
+    var opens = 0
+    var readPage: (ActivityFilter, Int64?) -> ActivityPage = { _, _ in
+        ActivityPage(items: [], nextBefore: nil)
+    }
+    var readSteps: ((Int64, Int) async -> ActivityStepsPage)?
+    var bufferedOnReconnect: ActivityItem?
+    private var continuation: AsyncThrowingStream<ActivityItem, Error>.Continuation?
+
+    func open() async throws -> ActivitySocket {
+        opens += 1
+        let (frames, continuation) = AsyncThrowingStream<ActivityItem, Error>.makeStream()
+        self.continuation = continuation
+        if opens == 2, let bufferedOnReconnect { continuation.yield(bufferedOnReconnect) }
+        return ActivitySocket(frames: frames, close: { continuation.finish() })
+    }
+
+    func disconnect() { continuation?.finish() }
+
+    func page(_ query: ActivityQuery, before: Int64?) async throws -> ActivityPage {
+        readPage(query.filter, before)
+    }
+
+    func steps(_ id: Int64, after: Int) async throws -> ActivityStepsPage {
+        guard let readSteps else { throw URLError(.resourceUnavailable) }
+        return await readSteps(id, after)
     }
 }
 

@@ -104,6 +104,7 @@ struct ActivityFeedState {
     let query: ActivityQuery
     private(set) var cards: [Int64: ActivityItem] = [:]
     private(set) var nextBefore: Int64?
+    private(set) var oldestLoadedID: Int64?
 
     var pinned: [ActivityItem] {
         cards.values.filter { $0.isActive && query.matches($0) }.sorted { $0.id > $1.id }
@@ -119,11 +120,15 @@ struct ActivityFeedState {
         cards.removeAll()
         for item in active + feed { apply(item) }
         self.nextBefore = nextBefore
+        oldestLoadedID = feed.map(\.id).min()
     }
 
     mutating func append(_ page: ActivityPage) {
         for item in page.items { apply(item) }
         nextBefore = page.nextBefore
+        if let oldest = page.items.map(\.id).min() {
+            oldestLoadedID = min(oldestLoadedID ?? oldest, oldest)
+        }
     }
 
     mutating func apply(_ item: ActivityItem) {

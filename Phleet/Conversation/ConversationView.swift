@@ -198,14 +198,15 @@ struct ConversationView: View {
                             proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
                         }
                     }
-                    .onChange(of: model.searchScrollRevision) { _, _ in
-                        followsBottom = model.highlightedEventID == nil
-                        if let eventID = model.highlightedEventID {
+                    .onChange(of: model.searchScrollRevision) { _, revision in
+                        followsBottom = model.scrollTargetEventID == nil
+                        if let eventID = model.scrollTargetEventID {
                             Task { @MainActor in
                                 // The target may have been inside a closed disclosure.
                                 await Task.yield()
-                                guard model.highlightedEventID == eventID else { return }
+                                guard model.searchScrollRevision == revision else { return }
                                 proxy.scrollTo(TranscriptEventAnchor(eventID: eventID), anchor: .top)
+                                model.finishQuoteScroll(revision: revision)
                             }
                         } else {
                             proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
@@ -261,7 +262,8 @@ struct ConversationView: View {
                                         composerFocused = true
                                     },
                                     speech: speech.tts ? model.speechAudio : nil,
-                                    highlightedEventID: model.highlightedEventID
+                                    highlightedEventID: model.highlightedEventID,
+                                    quoteScrollEventID: model.quoteScrollEventID
                                 )
                             }
 
@@ -321,7 +323,7 @@ struct ConversationView: View {
             .onGeometryChange(for: CGRect.self) { geometry in
                 geometry.frame(in: .named(Self.transcriptSpace))
             } action: { new in
-                guard model.detachedHistory == nil, model.highlightedEventID == nil else { return }
+                guard model.canFollowLive else { return }
                 let old = transcriptFrame ?? new
                 let resized = measuredViewportHeight != viewportHeight
                 transcriptFrame = new

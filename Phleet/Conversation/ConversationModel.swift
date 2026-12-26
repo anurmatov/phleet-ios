@@ -189,6 +189,9 @@ final class ConversationModel {
     private(set) var submittedQuery: String?
     private(set) var detachedHistory: DetachedHistory?
     private(set) var highlightedEventID: String?
+    private(set) var quoteScrollEventID: String?
+    var scrollTargetEventID: String? { quoteScrollEventID ?? highlightedEventID }
+    var canFollowLive: Bool { detachedHistory == nil && scrollTargetEventID == nil }
     private(set) var searchScrollRevision = 0
     @ObservationIgnored private(set) var searchTask: Task<Void, Never>?
     @ObservationIgnored private var searchGeneration = 0
@@ -1229,12 +1232,22 @@ extension ConversationModel {
     }
 
     func jumpToQuote(_ eventID: String) {
-        if displayedTranscript.containsSearchEvent(eventID) {
-            focusSearchEvent(eventID)
-        } else if machine.containsSearchEvent(eventID) {
+        if !displayedTranscript.containsSearchEvent(eventID) {
+            guard machine.containsSearchEvent(eventID) else { return }
             detachedHistory = nil
-            focusSearchEvent(eventID)
         }
+        if submittedQuery != nil {
+            focusSearchEvent(eventID)
+        } else {
+            quoteScrollEventID = eventID
+            searchScrollRevision += 1
+        }
+    }
+
+    /// A quote is a one-shot scroll, not a search highlight that locks scrolling in history.
+    func finishQuoteScroll(revision: Int) {
+        guard revision == searchScrollRevision else { return }
+        quoteScrollEventID = nil
     }
 
     func jumpToLatest() {
@@ -1372,6 +1385,7 @@ extension ConversationModel {
     }
 
     private func focusSearchEvent(_ eventID: String?) {
+        quoteScrollEventID = nil
         highlightedEventID = eventID
         searchScrollRevision += 1
     }

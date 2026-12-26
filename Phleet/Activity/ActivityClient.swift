@@ -16,10 +16,17 @@ struct ActivitySocket {
     let close: () -> Void
 }
 
+@MainActor
+protocol ActivityReading {
+    func page(_ query: ActivityQuery, before: Int64?) async throws -> ActivityPage
+    func steps(_ id: Int64, after: Int) async throws -> ActivityStepsPage
+    func open() async throws -> ActivitySocket
+}
+
 /// Uses the device bearer and the same ephemeral, redirect-refusing transport as Control.
 /// Check the server's role on the same bearer before any Activity route, including the upgrade.
 @MainActor
-struct ActivityClient {
+struct ActivityClient: ActivityReading {
     let tokens: AccessTokenHolder
     let connection: ControlConnection
     let session: URLSession
