@@ -406,6 +406,38 @@ final class CatchUpTests: XCTestCase {
         XCTAssertEqual(model.machine.record("running")?.interim.map(\.text), ["Working on it."])
     }
 
+    func testQuoteToInterimMessageIsOneShotSoTheCardCanCollapseAndTheTailCanFollow() async throws {
+        let api = FakeFleetAPI()
+        api.openResults = [.success(open(nextSeq: 903))]
+        let interim = ConversationEvent(
+            eventId: "mid", seq: 900, kind: .turnMessage,
+            identity: TestEvent.identity(submissionId: "s"),
+            payload: .turnMessage(TurnMessagePayload(text: "Working on it.", truncated: nil))
+        )
+        api.historyResults = [.success(page(
+            events: [TestEvent.started("s", seq: 899), interim, TestEvent.final("s", seq: 902)],
+            nextAfterSeq: 902
+        ))]
+        let model = makeModel(api: api, stream: FakeConversationStream(scripts: [closingScript(nextSeq: 903)]))
+        _ = await model.runOnce()
+        let record = try XCTUnwrap(model.machine.record("s"))
+
+        model.jumpToQuote("mid")
+
+        XCTAssertNil(model.highlightedEventID)
+        XCTAssertEqual(model.scrollTargetEventID, "mid")
+        XCTAssertFalse(model.canFollowLive)
+        XCTAssertTrue(record.activityIsExpanded(manual: false, target: model.scrollTargetEventID))
+
+        let revision = model.searchScrollRevision
+        model.finishQuoteScroll(revision: revision)
+
+        XCTAssertEqual(model.searchScrollRevision, revision, "clearing the quote must not jump to the bottom")
+        XCTAssertNil(model.scrollTargetEventID)
+        XCTAssertFalse(record.activityIsExpanded(manual: false, target: model.scrollTargetEventID))
+        XCTAssertTrue(model.canFollowLive, "bottom geometry can restore following after the jump")
+    }
+
     func testAFreshConversationAttachesAtZeroWithoutUnderflow() async {
         for nextSeq in [0, 1] {
             let api = FakeFleetAPI()

@@ -486,6 +486,11 @@ final class AppEnvironment {
     // MARK: - Logs
 
     /// A log model for one agent's log screen, or `nil` when signed out.
+    func makeActivityClient() -> ActivityClient? {
+        guard let connection = credential?.connection, let tokens = activeTokens else { return nil }
+        return ActivityClient(tokens: tokens, connection: connection, session: ControlTransport.makeSession())
+    }
+
     func makeAgentLogModel(agentName: String) -> AgentLogModel? {
         guard let connection = credential?.connection, let stream = signedInLogStream else {
             return nil

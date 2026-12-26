@@ -23,9 +23,27 @@ struct FleetView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isShowingConnection = false
     @State private var query = ""
+    @State private var activityModel: ActivityModel?
+    @State private var activityInstance: String?
+
+    private struct ActivityVisit: Equatable {
+        let phase: ScenePhase
+        let instance: String
+    }
 
     var body: some View {
         List {
+            if activityInstance == credential.clientInstanceId, let activityModel, let runs = appEnvironment.runs {
+                Section {
+                    NavigationLink {
+                        ActivityView(fleet: model, runs: runs, model: activityModel)
+                    } label: {
+                        Label("activity.title", systemImage: "list.bullet.rectangle")
+                    }
+                    .accessibilityIdentifier(AccessibilityIdentifier.activityOpen.identifier)
+                    .accessibilityLabel(AccessibilityIdentifier.activityOpen.localizedLabel)
+                }
+            }
             statusSection
             gatesSection
             quotasSection
@@ -84,6 +102,19 @@ struct FleetView: View {
                 ownerConfirmation: appEnvironment.ownerConfirmation
             )
             .environment(appEnvironment)
+        }
+        .task(id: ActivityVisit(phase: scenePhase, instance: credential.clientInstanceId)) {
+            guard scenePhase == .active, let client = appEnvironment.makeActivityClient() else { return }
+            do {
+                try await client.checkOwner()
+                guard !Task.isCancelled else { return }
+                if activityModel == nil || activityInstance != credential.clientInstanceId {
+                    activityModel = ActivityModel(client: client)
+                    activityInstance = credential.clientInstanceId
+                }
+            } catch {
+                if !Task.isCancelled { activityModel = nil }
+            }
         }
         .onAppear {
             model.start()

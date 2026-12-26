@@ -172,23 +172,6 @@ final class DynamicTypeRenderingTests: XCTestCase {
             "a working entry"
         )
 
-        // `accessibilityReduceMotion` is a read-only environment value, so it cannot be written
-        // from a test. The indicator therefore takes it as a parameter and is rendered both ways
-        // directly: with motion reduced it is a static, labelled state rather than an animation,
-        // and it still has to lay out at every size.
-        for reduceMotion in [false, true] {
-            assertRenders(
-                ProgressIndicatorView(
-                    activity: TurnActivity(
-                        submissionId: "s1",
-                        activity: .tool,
-                        toolName: "search"
-                    ),
-                    reduceMotion: reduceMotion
-                ),
-                "the working indicator (reduceMotion: \(reduceMotion))"
-            )
-        }
     }
 
     /// What the thread gained: a quotation above a reply, what the agent said on the way, the
@@ -199,14 +182,17 @@ final class DynamicTypeRenderingTests: XCTestCase {
         working.sentAt = Date(timeIntervalSince1970: 1_800_000_000)
         working.textEventId = "event-1"
         working.replyToEventId = "event-0"
-        working.interim = [
-            InterimMessage(
+        working.activitySteps = [
+            .message(InterimMessage(
                 id: "event-2",
                 text: "Reading the **provisioning** service before changing it.",
                 truncated: true,
                 at: Date(timeIntervalSince1970: 1_800_000_030)
-            )
+            )),
+            .tool(id: "tool-1", name: "Read", repetitions: 3),
+            .tool(id: "tool-2", name: "Bash", repetitions: 1)
         ]
+        working.activityStartedAt = Date(timeIntervalSince1970: 1_800_000_010)
 
         assertRenders(
             TranscriptEntryView(
@@ -219,8 +205,6 @@ final class DynamicTypeRenderingTests: XCTestCase {
                     text: "I can turn each row into a card below 720 points. Want a pull request?"
                 ),
                 agentName: "Agent one",
-                turnStartedAt: Date(timeIntervalSince1970: 1_800_000_010),
-                trail: ["Grep", "Read", "Read", "Read", "Edit", "Bash"],
                 onReply: { _ in }
             ),
             "a reply with mid-turn messages and a running trail"
@@ -232,27 +216,12 @@ final class DynamicTypeRenderingTests: XCTestCase {
         )
     }
 
-    func testTheTrailShowsItsLatestStepsFolded() {
-        XCTAssertEqual(ProgressIndicatorView.steps(for: []), [])
-        XCTAssertEqual(ProgressIndicatorView.steps(for: ["Read", "Read", "Bash"]), ["Read ×2", "Bash"])
-        XCTAssertEqual(
-            ProgressIndicatorView.steps(for: ["A", "B", "C", "D", "E", "F", "F"]),
-            ["…", "B", "C", "D", "E", "F ×2"]
-        )
-    }
-
-    func testTheWorkingIndicatorKeepsItsLabelWithMotionReduced() {
-        // The label is what carries the meaning; the animation never did.
-        for reduceMotion in [false, true] {
-            assertRenders(
-                ProgressIndicatorView(activity: nil, reduceMotion: reduceMotion),
-                "the bare working indicator (reduceMotion: \(reduceMotion))"
-            )
-            XCTAssertFalse(
-                AccessibilityIdentifier.conversationProgress.localizedLabel.isEmpty,
-                "the indicator has no spoken label at reduceMotion: \(reduceMotion)"
-            )
-        }
+    func testAClosedActivityCardRendersAtEverySize() {
+        var completed = record(.completed(TurnFinalPayload(
+            text: "Done", completion: .completed, isPartial: false, truncated: false, mergedSubmissionIds: []
+        )))
+        completed.activitySteps = [.tool(id: "tool-1", name: "Read", repetitions: 3)]
+        assertRenders(TranscriptEntryView(record: completed, activity: nil, sendAgain: {}), "a collapsed activity card")
     }
 
     func testTheThirdStateRendersAtEverySize() {

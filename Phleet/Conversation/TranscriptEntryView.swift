@@ -53,16 +53,14 @@ struct TranscriptEntryView: View {
     var quoted: QuotedMessage?
     /// What the agent is called, for naming whose message a reply answers.
     var agentName: String = ""
-    /// When the running turn started and the tools it has started so far. Shown beside the
-    /// indicator of the row that owns it.
-    var turnStartedAt: Date?
-    var trail: [String] = []
+    var onOpenQuote: ((String) -> Void)?
     /// Starts a reply to one of this row's messages. `nil` where replying is not offered.
     var onReply: ((QuotedMessage) -> Void)?
     var speech: ConversationSpeech?
     var highlightedEventID: String?
+    var quoteScrollEventID: String?
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var activityExpanded: Bool?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -80,8 +78,16 @@ struct TranscriptEntryView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let quoted {
-                QuotedMessageView(quoted: quoted, agentName: agentName)
+                if let onOpenQuote, !quoted.text.isEmpty {
+                    Button { onOpenQuote(quoted.eventId) } label: {
+                        QuotedMessageView(quoted: quoted, agentName: agentName)
+                    }
+                    .buttonStyle(.plain)
                     .frame(maxWidth: .infinity, alignment: .trailing)
+                } else {
+                    QuotedMessageView(quoted: quoted, agentName: agentName)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
 
             VStack(alignment: .leading, spacing: 6) { humanBody }
@@ -89,18 +95,16 @@ struct TranscriptEntryView: View {
 
             stateRow
 
-            ForEach(record.interim) { said in
-                interimView(said)
-                    .modifier(TranscriptEventTarget(eventID: said.id, highlighted: highlightedEventID))
-            }
-
-            if record.state.ownsProgressIndicator {
-                ProgressIndicatorView(
-                    activity: activity,
-                    reduceMotion: reduceMotion,
-                    startedAt: turnStartedAt,
-                    trail: trail
-                )
+            if record.state.ownsProgressIndicator || !record.activitySteps.isEmpty {
+                activityCard
+                    .onChange(of: quoteScrollEventID, initial: true) { _, target in
+                        if let target, record.interim.contains(where: { $0.id == target }) {
+                            activityExpanded = true
+                        }
+                    }
+                    .onChange(of: record.state.isTerminal) { _, ended in
+                        if ended { activityExpanded = nil }
+                    }
             }
 
             if let reply = record.reply {
@@ -267,6 +271,51 @@ struct TranscriptEntryView: View {
         .accessibilityIdentifier(AccessibilityIdentifier.conversationAgentReply.identifier)
     }
 
+    private var activityCard: some View {
+        ActivityDisclosure(expanded: Binding(
+            get: { record.activityIsExpanded(manual: activityExpanded, target: quoteScrollEventID ?? highlightedEventID) },
+            set: { activityExpanded = $0 }
+        )) {
+            HStack(spacing: 6) {
+                if record.state.ownsProgressIndicator {
+                    Image(systemName: "hourglass").accessibilityHidden(true)
+                    Text(activity?.activity == .tool ? "conversation.progress.tool" : "conversation.progress.working")
+                }
+                if record.activityStepCount == 1 {
+                    Text("activity.oneStep")
+                } else if record.activityStepCount > 1 {
+                    Text("activity.steps \(record.activityStepCount)")
+                }
+                if let start = record.activityStartedAt {
+                    if record.state.ownsProgressIndicator {
+                        Text(start, style: .timer).monospacedDigit().accessibilityHidden(true)
+                    } else if let end = record.activityEndedAt, end >= start {
+                        Text(verbatim: ActivityElapsed.text(from: start, to: end))
+                    }
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier(record.state.ownsProgressIndicator
+                ? AccessibilityIdentifier.conversationProgress.identifier
+                : AccessibilityIdentifier.conversationTrail.identifier)
+        } detail: {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(record.activitySteps) { step in
+                    switch step {
+                    case .tool(_, let name, let count):
+                        Label(count == 1 ? name : "\(name) ×\(count)", systemImage: "wrench")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    case .message(let said):
+                        interimView(said)
+                            .modifier(TranscriptEventTarget(eventID: said.id, highlighted: highlightedEventID))
+                    }
+                }
+            }
+        }
+    }
+
     /// Something the agent wrote mid-turn, before going on to a tool. Set apart from an answer by
     /// a rule down its leading edge and a quieter colour: it is part of the thread, not the reply.
     private func interimView(_ said: InterimMessage) -> some View {
@@ -408,95 +457,6 @@ struct TranscriptEntryView: View {
                 : "conversation.state.canceledElsewhere"
         case .outcomeUnknown: return "conversation.state.outcomeUnknown"
         }
-    }
-}
-
-/// A single indeterminate indicator, and nothing more.
-///
-/// There is no incremental assistant-text event in v1, so there is nothing to feed a
-/// token-by-token effect. Tool completion is not client-visible on any provider either:
-/// `toolName` says a tool started, and nothing ever says it finished, so a checklist would render
-/// ticks no event can produce.
-///
-/// `reduceMotion` is a parameter rather than an `@Environment` read because
-/// `accessibilityReduceMotion` is a read-only environment value: a test cannot write it, and a
-/// behaviour that cannot be exercised is a behaviour nobody checks. `TranscriptEntryView` reads
-/// the environment once and passes it in.
-struct ProgressIndicatorView: View {
-
-    let activity: TurnActivity?
-    let reduceMotion: Bool
-    /// When the turn started, for how long it has been running. `nil` when no event said.
-    var startedAt: Date?
-    /// The tools the turn has started so far, oldest first. Starts only: nothing ever says a tool
-    /// finished, so this is a trail and never a checklist.
-    var trail: [String] = []
-
-    /// How many steps of the trail are shown: the latest ones.
-    static let shownSteps = 5
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                if reduceMotion {
-                    // Static and still labelled. The animation was never what carried the meaning.
-                    Image(systemName: "hourglass")
-                        .imageScale(.small)
-                } else {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-                Text(progressKey)
-                    .font(.caption)
-                if let toolName = activity?.toolName, !toolName.isEmpty {
-                    Text(verbatim: toolName)
-                        .font(.caption.monospaced())
-                }
-                if let startedAt {
-                    // The system's own running clock: it counts without this view redrawing.
-                    // For eyes only: read aloud every second it would drown everything else.
-                    Text(startedAt, style: .timer)
-                        .font(.caption)
-                        .monospacedDigit()
-                        .accessibilityHidden(true)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier(AccessibilityIdentifier.conversationProgress.identifier)
-            .accessibilityLabel(AccessibilityIdentifier.conversationProgress.localizedLabel)
-
-            let steps = Self.steps(for: trail)
-            if steps.count > 1 {
-                Text(verbatim: steps.joined(separator: " · "))
-                    .font(.caption2.monospaced())
-                    .lineLimit(2)
-                    .accessibilityIdentifier(AccessibilityIdentifier.conversationTrail.identifier)
-                    .accessibilityLabel(
-                        AccessibilityIdentifier.conversationTrail.localizedLabel
-                            + ". " + steps.joined(separator: ", ")
-                    )
-            }
-        }
-        .foregroundStyle(.secondary)
-    }
-
-    /// The latest steps of the trail, runs of one tool folded: `Read ×3`, `Bash`. An ellipsis
-    /// first when there were more than are shown.
-    static func steps(for trail: [String]) -> [String] {
-        let folded = TurnStateMachine.folded(trail)
-        var steps = folded.suffix(shownSteps).map { step in
-            step.count > 1 ? "\(step.tool) ×\(step.count)" : step.tool
-        }
-        if folded.count > shownSteps {
-            steps.insert("…", at: 0)
-        }
-        return steps
-    }
-
-    private var progressKey: LocalizedStringKey {
-        activity?.activity == .tool
-            ? "conversation.progress.tool"
-            : "conversation.progress.working"
     }
 }
 
