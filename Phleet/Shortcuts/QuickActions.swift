@@ -163,12 +163,13 @@ struct QuickActions {
         let seen = readSeenPositions(session.credential.clientInstanceId)
         let list = try await chat.conversations(origin: session.origin, accessToken: session.token)
         let pending = list.conversations.filter {
-            $0.externalRef == ChatThread.externalRef && $0.nextSeq > 0
-                && $0.nextSeq - 1 > (seen[$0.agent] ?? 0)
+            ($0.isRoom || $0.externalRef == ChatThread.externalRef) && $0.nextSeq > 0
+                && $0.nextSeq - 1 > (seen[$0.seenKey] ?? 0)
         }
         guard !pending.isEmpty else { return UnreadMessages() }
 
-        let limits = try await chat.session(origin: session.origin, accessToken: session.token).limits
+        let chatSession = try await chat.session(origin: session.origin, accessToken: session.token)
+        let limits = chatSession.limits
         let limit = max(1, min(limits.catchUpLimitDefault, limits.catchUpLimitMax))
         var unread = UnreadMessages()
         var newest = Date.distantPast
@@ -176,7 +177,7 @@ struct QuickActions {
         var remainingPages = 12
 
         for thread in pending {
-            var cursor = max(0, seen[thread.agent] ?? 0)
+            var cursor = max(0, seen[thread.seenKey] ?? 0)
             let head = thread.nextSeq - 1
             while cursor < head {
                 guard remainingPages > 0 else {
@@ -196,12 +197,17 @@ struct QuickActions {
 
                 for event in page.events {
                     guard let seq = event.seq, seq > cursor, seq <= head else { continue }
-                    guard Self.isAgentMessage(event.payload) else { continue }
+                    if thread.isRoom, case .submissionText = event.payload {
+                        guard let actor = event.actor, actor.kind != "agent",
+                              actor.id != chatSession.principalId else { continue }
+                    } else {
+                        guard Self.isAgentMessage(event.payload) else { continue }
+                    }
                     unread.count += 1
                     let date = event.emittedDate ?? thread.lastActivityAt ?? .distantPast
                     if unread.latestSender == nil || date > newest {
                         newest = date
-                        unread.latestSender = thread.agent
+                        unread.latestSender = event.actor?.name ?? thread.title ?? thread.agent
                     }
                 }
 

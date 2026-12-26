@@ -231,6 +231,32 @@ final class URLSessionFleetAPIClient: FleetAPIClient {
         )
     }
 
+    func saveRoom(origin: URL, accessToken: String, id: String?, body: RoomBody) async throws -> RoomResponse {
+        let path = "/v1/rooms" + (id.map { "/" + escaped($0) } ?? "")
+        return try await post(
+            origin: origin, path: path, accessToken: accessToken, body: body,
+            method: id == nil ? "POST" : "PATCH"
+        )
+    }
+
+    func closeRoom(origin: URL, accessToken: String, id: String) async throws {
+        let request = Self.request(
+            url: try Self.routeURL(origin: origin, path: "/v1/rooms/" + escaped(id)),
+            method: "DELETE", accessToken: accessToken, serviceToken: serviceToken
+        )
+        _ = try await checkedData(request)
+    }
+
+    func muteRoom(origin: URL, accessToken: String, id: String, body: MuteRoomBody) async throws {
+        var request = Self.request(
+            url: try Self.routeURL(origin: origin, path: "/v1/rooms/" + escaped(id) + "/mute"),
+            method: "PUT", accessToken: accessToken, serviceToken: serviceToken
+        )
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try encoder.encode(body)
+        _ = try await checkedData(request)
+    }
+
     func conversations(origin: URL, accessToken: String) async throws -> ConversationListResponse {
         let request = Self.request(
             url: try Self.routeURL(origin: origin, path: "/v1/conversations"),
@@ -343,11 +369,12 @@ final class URLSessionFleetAPIClient: FleetAPIClient {
         origin: URL,
         path: String,
         accessToken: String,
-        body: Body
+        body: Body,
+        method: String = "POST"
     ) async throws -> Response {
         var request = Self.request(
             url: try Self.routeURL(origin: origin, path: path),
-            method: "POST",
+            method: method,
             accessToken: accessToken,
             serviceToken: serviceToken
         )

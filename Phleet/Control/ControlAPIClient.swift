@@ -178,6 +178,9 @@ protocol ControlAPIClient {
 
     // MARK: - Chat
 
+    /// `GET /api/auth/users` — an owner-only directory of active participants.
+    func roomMembers(_ connection: ControlConnection) async throws -> [RoomMember]
+
     /// `GET /api/chat/agents` — the agents a person can chat with.
     func chatAgents(_ connection: ControlConnection) async throws -> ChatAgentList
 
@@ -380,4 +383,10 @@ enum ControlRequest {
     private static let unreserved = CharacterSet(
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
     )
+}
+
+extension ControlAPIClient {
+    func roomMembers(_ connection: ControlConnection) async throws -> [RoomMember] {
+        throw ControlAPIError.accessDenied
+    }
 }

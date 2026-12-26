@@ -190,6 +190,18 @@ struct RootView: View {
                 }
             }
 
+        case .room(let conversationId):
+            selection = .chat
+            chatPath = NavigationPath()
+            if let model = appEnvironment.chat {
+                Task {
+                    await model.readThreads()
+                    guard notificationVisit == visit, selection == .chat, chatPath.isEmpty,
+                          appEnvironment.chat === model else { return }
+                    chatPath = NavigationPath([RoomRoute(id: conversationId)])
+                }
+            }
+
         case .thread(let agentName):
             selection = .chat
             chatPath = NavigationPath()

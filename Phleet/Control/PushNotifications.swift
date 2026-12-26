@@ -50,6 +50,7 @@ enum PushDestination: Equatable, Sendable {
     case chat
     /// One agent's thread.
     case thread(agentName: String)
+    case room(conversationId: String)
 
     /// Only identity fields are consumed. Questions, answers and message text never come from a
     /// push. A notification with its identity incomplete opens the tab its kind belongs to.
@@ -78,6 +79,11 @@ enum PushDestination: Equatable, Sendable {
             if let name = text(payload, "agentName") {
                 return .agent(name: name)
             }
+        case "room"?:
+            if let id = text(payload, "conversationId")
+                ?? (payload["target"] as? [String: Any]).flatMap({ text($0, "conversationId") }) {
+                return .room(conversationId: id)
+            }
         case "chat"?:
             if let name = text(payload, "agentName") {
                 return .thread(agentName: name)
@@ -94,7 +100,7 @@ enum PushDestination: Equatable, Sendable {
     static func destination(forKind kind: String?) -> PushDestination {
         switch kind {
         case "run"?: return .runs
-        case "chat"?: return .chat
+        case "chat"?, "room"?: return .chat
         default: return .fleet
         }
     }

@@ -56,6 +56,10 @@ enum FleetAPIError: Error, Equatable, Sendable {
 /// service token, when there is one, is the implementation's: it belongs to the address, not to
 /// the request.
 protocol FleetAPIClient {
+    func saveRoom(origin: URL, accessToken: String, id: String?, body: RoomBody) async throws -> RoomResponse
+    func closeRoom(origin: URL, accessToken: String, id: String) async throws
+    func muteRoom(origin: URL, accessToken: String, id: String, body: MuteRoomBody) async throws
+
 
     /// `GET /v1/session`
     func session(
@@ -163,4 +167,18 @@ protocol FleetAPIClient {
         accessToken: String,
         attachmentId: String
     ) async throws -> Data
+}
+
+extension FleetAPIClient {
+    func saveRoom(origin: URL, accessToken: String, id: String?, body: RoomBody) async throws -> RoomResponse {
+        throw FleetAPIError.unexpectedStatus(501)
+    }
+
+    func closeRoom(origin: URL, accessToken: String, id: String) async throws {
+        throw FleetAPIError.unexpectedStatus(501)
+    }
+
+    func muteRoom(origin: URL, accessToken: String, id: String, body: MuteRoomBody) async throws {
+        throw FleetAPIError.unexpectedStatus(501)
+    }
 }

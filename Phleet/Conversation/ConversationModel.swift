@@ -157,6 +157,11 @@ final class ConversationModel {
     /// The agent this thread is with. Fixed for the model's life: a conversation is with one
     /// agent, and another agent is another model.
     let agent: ChatAgent
+    var room: ConversationSummary?
+    private(set) var roomUnavailable = false
+    @ObservationIgnored var onRoomUnavailable: (() async -> Void)?
+    private(set) var roomStops: Set<String> = []
+
     private let clientInstanceId: String
     private let clock: MonotonicClock
     private let sleep: (Double) async -> Void
@@ -340,6 +345,7 @@ final class ConversationModel {
         agent: ChatAgent,
         clientInstanceId: String,
         limits: SessionLimits = .documentedDefaults,
+        room: ConversationSummary? = nil,
         clock: MonotonicClock = SystemMonotonicClock(),
         newIdentifier: @escaping () -> String = ClientIdentifier.random,
         randomFraction: @escaping () -> Double = { Double.random(in: 0...1) },
@@ -353,6 +359,7 @@ final class ConversationModel {
         self.tokens = tokens
         self.origin = origin
         self.agent = agent
+        self.room = room
         self.clientInstanceId = clientInstanceId
         self.limits = limits
         self.clock = clock
@@ -476,7 +483,7 @@ final class ConversationModel {
     /// `nil` comes back with `attachmentFailure` saying why.
     @discardableResult
     func send(_ text: String, transcribed: Bool = false) async -> PendingSubmission? {
-        guard !isPreparingAttachments, !isUploading else { return nil }
+        guard !roomUnavailable, !isPreparingAttachments, !isUploading else { return nil }
         sendFailure = nil
         attachmentFailure = nil
 
@@ -630,8 +637,29 @@ final class ConversationModel {
     /// The answer only says the request was taken. What it did arrives as events: the turn's own
     /// cancelled terminal, or an acknowledgement that nothing was running. So nothing here marks
     /// anything as stopped.
+    func stopRoomTurn(_ submissionId: String, owner: Bool) async {
+        // Room events identify the agent, but do not prove who authored all merged inputs.
+        // Until the server exposes that decision, never guess member cancellability.
+        guard owner, room != nil, !roomUnavailable, let conversationId,
+              let record = machine.record(submissionId), record.state == .working,
+              let actor = record.actor, actor.kind == "agent",
+              roomStops.insert(submissionId).inserted else { return }
+        stopFailure = nil
+        do {
+            _ = try await tokens.authorized { token in
+                try await api.cancel(
+                    origin: origin, accessToken: token, conversationId: conversationId,
+                    body: CancelBody(scope: .current, agent: actor.id, targetSubmissionId: submissionId)
+                )
+            }
+        } catch {
+            stopFailure = .notSent
+        }
+        roomStops.remove(submissionId)
+    }
+
     func stop() async {
-        guard let conversationId, canStop else { return }
+        guard room == nil, let conversationId, canStop else { return }
         stopFailure = nil
         stopAckBaseline = machine.controlAckCount
 
@@ -793,7 +821,7 @@ final class ConversationModel {
 
     /// Runs attach cycles until the connection is disarmed or terminal.
     func run() async {
-        while !Task.isCancelled {
+        while !Task.isCancelled && !roomUnavailable {
             switch await runOnce() {
             case .stop:
                 return
@@ -819,7 +847,8 @@ final class ConversationModel {
                     return
 
                 case .terminal:
-                    connectionState = .notPermitted
+                    if room != nil { await loseRoom() }
+                    else { connectionState = .notPermitted }
                     return
 
                 case .reauthenticateAndReconnect:
@@ -889,6 +918,9 @@ final class ConversationModel {
                     lastAppliedSeq = page.nextAfterSeq
                 } catch AccessTokenHolder.Failure.deviceRevoked {
                     connectionState = .revoked
+                    return .stop
+                } catch FleetAPIError.refused(.conversationNotFound, _, _) where room != nil {
+                    await loseRoom()
                     return .stop
                 } catch FleetAPIError.refused(.invalidCursor, _, _) {
                     // The server's sequence was reset. Only an explicit cursor refusal can
@@ -964,7 +996,7 @@ final class ConversationModel {
             }
             return outcome
         }
-        await advanceCursor(force: true)
+        if outcome != .closed(.terminal) { await advanceCursor(force: true) }
         return outcome
     }
 
@@ -1023,7 +1055,36 @@ final class ConversationModel {
         return outcome
     }
 
+    private func loseRoom() async {
+        roomUnavailable = true
+        connectionState = .notPermitted
+        await onRoomUnavailable?()
+    }
+
     private func openConversation() async -> OpenOutcome {
+        if let id = room?.id {
+            do {
+                let list = try await tokens.authorized { token in
+                    try await api.conversations(origin: origin, accessToken: token)
+                }
+                guard let summary = list.conversations.first(where: { $0.isRoom && $0.id == id }) else {
+                    await loseRoom()
+                    return .stop
+                }
+                room = summary
+                return .opened(OpenConversationResponse(
+                    conversationId: id, nextSeq: summary.nextSeq, retainedFloorSeq: summary.retainedFloorSeq
+                ))
+            } catch AccessTokenHolder.Failure.deviceRevoked {
+                connectionState = .revoked
+                return .stop
+            } catch FleetAPIError.rateLimited(let seconds) {
+                return .retryAfter(seconds: seconds)
+            } catch {
+                connectionState = .offline
+                return .retry
+            }
+        }
         do {
             let response = try await tokens.authorized { token in
                 try await api.openConversation(

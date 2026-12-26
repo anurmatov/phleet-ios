@@ -258,6 +258,10 @@ final class SignedInControlAPI: ControlAPIClient {
         try await signedIn(connection) { try await base.revokeDevice($0, deviceId: deviceId) }
     }
 
+    func roomMembers(_ connection: ControlConnection) async throws -> [RoomMember] {
+        try await signedIn(connection) { try await base.roomMembers($0) }
+    }
+
     func chatAgents(_ connection: ControlConnection) async throws -> ChatAgentList {
         try await signedIn(connection) { try await base.chatAgents($0) }
     }
