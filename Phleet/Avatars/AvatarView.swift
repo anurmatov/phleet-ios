@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 private struct AvatarStoreKey: EnvironmentKey {
     static let defaultValue: AvatarStore? = nil
@@ -31,9 +30,8 @@ struct AvatarView: View {
     }
 
     var body: some View {
-        let image = store?.data(for: locator).flatMap { UIImage(data: $0) }
         Group {
-            if let image {
+            if let image = store?.image(for: locator) {
                 Image(uiImage: image).resizable().scaledToFill()
                     .accessibilityIdentifier("avatar.photo")
             } else {

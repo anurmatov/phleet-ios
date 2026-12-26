@@ -346,13 +346,23 @@ struct TurnStateMachine: Equatable, Sendable {
     }
 
     func containsSearchEvent(_ eventID: String) -> Bool {
-        records.values.contains {
-            $0.textEventId == eventID || $0.reply?.id == eventID
-                || $0.interim.contains(where: { $0.id == eventID })
-        } || entries.contains {
-            if case .recoveredAnswer(let reply) = $0 { return reply.id == eventID }
-            return false
-        }
+        entryID(containing: eventID) != nil
+    }
+
+    /// The row that shows this event.
+    func entryID(containing eventID: String) -> String? {
+        entries.first { entry in
+            switch entry {
+            case .submission(let submissionId):
+                guard let record = records[submissionId] else { return false }
+                return record.textEventId == eventID || record.reply?.id == eventID
+                    || record.interim.contains { $0.id == eventID }
+            case .recoveredAnswer(let reply):
+                return reply.id == eventID
+            case .systemLine:
+                return false
+            }
+        }?.id
     }
 
     /// Replay from the new prefix so a turn split by the page boundary is reduced in order.

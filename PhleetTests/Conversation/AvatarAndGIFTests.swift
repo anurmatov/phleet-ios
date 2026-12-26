@@ -1,3 +1,4 @@
+import Observation
 import XCTest
 import UIKit
 @testable import Phleet
@@ -5,6 +6,11 @@ import UIKit
 @MainActor
 final class AvatarAndGIFTests: XCTestCase {
     private let origin = URL(string: "https://server.invalid")!
+
+    /// Set and read on the main actor only.
+    private final class Flag: @unchecked Sendable {
+        var isSet = false
+    }
 
     func testMotionPreferenceStartsAtFrameZeroAndAllowsExplicitPlayback() throws {
         let frames = try XCTUnwrap(GIFFrames(ScriptedBackend.mediaGIF))
@@ -51,27 +57,74 @@ final class AvatarAndGIFTests: XCTestCase {
         XCTAssertEqual(atHead.nextAfterSeq, catchUp.nextAfterSeq)
     }
 
-    func testAuthenticatedRoomAvatarRevalidatesAndEvictsOnSignOut() async throws {
-        let bytes = Data([1, 2, 3])
+    func testAuthenticatedRoomAvatarIsReadOncePerVersionAndEvictedOnSignOut() async throws {
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 4)).pngData { context in
+            UIColor.blue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 4))
+        }
         var requests: [URLRequest] = []
         let store = makeStore { request in
             requests.append(request)
-            let status = requests.count == 1 ? 200 : 304
-            return (status == 200 ? bytes : Data(), Self.response(request, status: status, etag: "\"one\""))
+            return (picture, Self.response(request, status: 200))
         }
         let locator = AvatarLocator(id: "person-1", kind: "user", version: "0123456789ab", roomID: "room-1")
+        XCTAssertNil(store.image(for: locator))
         await store.load(locator)
-        await store.load(locator)
-        XCTAssertEqual(store.data(for: locator), bytes)
-        XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") }, ["Bearer sample", "Bearer sample"])
+        XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer sample")
         XCTAssertEqual(requests.first?.value(forHTTPHeaderField: "CF-Access-Client-Id"), "proxy-id")
         XCTAssertEqual(requests.first?.url?.path, "/v1/conversations/room-1/avatars/user/person-1")
         XCTAssertEqual(requests.first?.url?.query, "v=0123456789ab")
-        XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "If-None-Match"), "\"one\"")
+        XCTAssertEqual(store.data(for: locator), picture)
+        let image = try XCTUnwrap(store.image(for: locator))
+
+        // A version already here is neither asked for nor announced to the views showing it.
+        let redrawn = Flag()
+        withObservationTracking {
+            _ = store.image(for: locator)
+        } onChange: {
+            redrawn.isSet = true
+        }
+        await store.load(locator)
+        XCTAssertFalse(redrawn.isSet, "a hit redraws every avatar")
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertTrue(store.image(for: locator) === image, "the picture was decoded again")
+
         store.evict()
         await store.load(locator)
+        XCTAssertNil(store.image(for: locator))
         XCTAssertNil(store.data(for: locator))
-        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests.count, 1)
+    }
+
+    func testANewAvatarVersionIsReadAndBytesThatAreNoPictureAreNotAskedForAgain() async {
+        var requests = 0
+        let store = makeStore { request in
+            requests += 1
+            return (Data([1, 2, 3]), Self.response(request, status: 200))
+        }
+        var locator = AvatarLocator(id: "person-1", kind: "user", version: "one")
+        await store.load(locator)
+        await store.load(locator)
+        XCTAssertEqual(requests, 1)
+        XCTAssertNotNil(store.data(for: locator))
+        XCTAssertNil(store.image(for: locator))
+
+        locator.version = "two"
+        XCTAssertNil(store.data(for: locator), "an old picture stood in for a new version")
+        await store.load(locator)
+        XCTAssertEqual(requests, 2)
+    }
+
+    func testTheAvatarLeastRecentlyShownIsTheOneDropped() async {
+        let store = makeStore { request in (Data([1]), Self.response(request, status: 200)) }
+        func locator(_ index: Int) -> AvatarLocator {
+            AvatarLocator(id: "person-\(index)", kind: "user", version: "one")
+        }
+        for index in 0..<48 { await store.load(locator(index)) }
+        await store.load(locator(0))
+        await store.load(locator(48))
+        XCTAssertNotNil(store.data(for: locator(0)))
+        XCTAssertNil(store.data(for: locator(1)))
     }
 
     func testProfileResizesAndUsesAuthenticatedRawPutThenDelete() async throws {
@@ -116,8 +169,7 @@ final class AvatarAndGIFTests: XCTestCase {
                            send: send)
     }
 
-    private static func response(_ request: URLRequest, status: Int, etag: String? = nil) -> HTTPURLResponse {
-        HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
-                        headerFields: etag.map { ["ETag": $0] })!
+    private static func response(_ request: URLRequest, status: Int) -> HTTPURLResponse {
+        HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
     }
 }

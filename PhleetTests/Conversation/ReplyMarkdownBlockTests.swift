@@ -18,6 +18,29 @@ final class ReplyMarkdownBlockTests: XCTestCase {
         }
     }
 
+    // MARK: - Reading a text once
+
+    func testATextIsParsedOnceAndCopiesTheSameCharacters() {
+        let source = """
+        ## Result
+        - **one**
+
+        ```swift
+        let a = 1
+        ```
+        | Name | Count |
+        | --- | --- |
+        | a | 2 |
+        """
+        let parsed = ReplyMarkdown.parsed(source)
+
+        XCTAssertEqual(parsed.blocks, ReplyMarkdown.blocks(of: source))
+        XCTAssertEqual(parsed.blocks.count, 3)
+        XCTAssertEqual(parsed.plain, text(ReplyMarkdown.render(source)))
+        XCTAssertTrue(ReplyMarkdown.parsed(source) === parsed)
+        XCTAssertEqual(ReplyMarkdown.parsed(source + " more").plain, text(ReplyMarkdown.render(source + " more")))
+    }
+
     // MARK: - Lines
 
     func testAHeadingIsStrongTextWithoutItsMarks() {
