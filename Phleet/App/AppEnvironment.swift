@@ -48,6 +48,7 @@ final class AppEnvironment {
 
     /// Notifications for this sign-in. Built and torn down with `controlPlane`.
     private(set) var avatars: AvatarStore?
+    private(set) var linkPreviews: LinkPreviewCache?
     private(set) var pushNotifications: PushNotificationsModel?
 
     /// Who can be chatted with, and a thread with each. Built and torn down with `controlPlane`.
@@ -302,6 +303,11 @@ final class AppEnvironment {
                     serviceToken: credential.serviceToken
                 )
         }
+        linkPreviews?.evict()
+        linkPreviews = LinkPreviewCache { url in
+            guard let token = try? await tokens.accessToken(), !Task.isCancelled else { return nil }
+            return await chatAPI.linkPreview(origin: origin, accessToken: token, url: url)
+        }
         let clientInstanceId = credential.clientInstanceId
         widgetPreferences.saveSeenPositions(
             preferences.integers(forKey: PreferenceKey.seenThreadPositions), for: clientInstanceId
@@ -437,6 +443,8 @@ final class AppEnvironment {
         activeTokens = nil
         avatars?.evict()
         avatars = nil
+        linkPreviews?.evict()
+        linkPreviews = nil
         isSigningOut = false
         controlPlane?.stop()
         controlPlane = nil

@@ -39,7 +39,6 @@ struct ConversationView: View {
     @State private var measuredViewportHeight: CGFloat?
     @State private var scrollRequest = 0
     private static let bottomAnchor = "transcript-bottom"
-    private static let transcriptSpace = "transcript-viewport"
     @State private var pickedItems: [PhotosPickerItem] = []
     @State private var showsPhotoLibrary = false
     @State private var showsCamera = false
@@ -340,6 +339,7 @@ struct ConversationView: View {
                                                ?? String(localized: "conversation.speaker.agent")),
                                         copyActionKey: "conversation.copy.reply"
                                     )
+                                    .modifier(LinkPreviewMessage(text: reply.text))
                                 }
                                 ForEach(reply.attachments) { attachment in
                                     SentAttachmentView(attachment: attachment, images: model.images)
@@ -382,7 +382,7 @@ struct ConversationView: View {
             // Observe the whole content, not a lazy marker that may be off-screen. Resizing
             // the composer or appending a reply is not a gesture away from the live tail.
             .onGeometryChange(for: CGRect.self) { geometry in
-                geometry.frame(in: .named(Self.transcriptSpace))
+                geometry.frame(in: .named(LinkPreviewViewport.space))
             } action: { new in
                 guard model.canFollowLive else { return }
                 let old = transcriptFrame ?? new
@@ -412,7 +412,10 @@ struct ConversationView: View {
                 }
             }
         }
-        .coordinateSpace(name: Self.transcriptSpace)
+        .coordinateSpace(name: LinkPreviewViewport.space)
+        .environment(\.linkPreviewViewport, appEnvironment.linkPreviews.map {
+            LinkPreviewViewport(cache: $0, height: viewportHeight)
+        })
         .scrollDismissesKeyboard(.interactively)
         // Covers the area below short content, so an early thread with two messages in it
         // dismisses on a tap in the empty space the same way a full one does.

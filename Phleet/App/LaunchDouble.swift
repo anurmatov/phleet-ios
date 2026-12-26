@@ -252,6 +252,12 @@ final class ScriptedBackend: FleetAPIClient, ConversationStream {
 
     // MARK: - FleetAPIClient
 
+    func linkPreview(origin: URL, accessToken: String, url: URL) async -> LinkPreview? {
+        guard url.absoluteString == "https://example.invalid/preview" else { return nil }
+        return LinkPreview(url: url, title: "Scripted preview", description: "A compact card.",
+                           siteName: "Example")
+    }
+
     func transcribeAudio(
         origin: URL, accessToken: String, data: Data, filename: String, mimeType: String
     ) async throws -> String {

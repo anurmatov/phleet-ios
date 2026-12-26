@@ -8,6 +8,10 @@ import Foundation
 /// opens a socket, and the suite passes with the runner offline.
 final class FakeFleetAPI: FleetAPIClient {
 
+    func linkPreview(origin: URL, accessToken: String, url: URL) async -> LinkPreview? {
+        LinkPreview(url: url, title: "Example")
+    }
+
     enum Call: Equatable {
         case mintToken(deviceId: String, deviceSecret: String)
         case session
