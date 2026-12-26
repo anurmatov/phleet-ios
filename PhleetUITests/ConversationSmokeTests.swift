@@ -460,10 +460,20 @@ final class ConversationSmokeTests: XCTestCase {
         let composer = element(in: app, .conversationComposer)
         composer.tap()
         composer.typeText("reply while reading history")
+
+        // Compare the same viewport before and after sending. The keyboard can cover the
+        // history boundary without moving the transcript (as the failed CI recording showed).
+        let keyboard = app.keyboards.element
+        if keyboard.exists {
+            tapOutsideTheComposer(in: app)
+            wait(for: [keyboardGone(keyboard, "a transcript tap")], timeout: 10)
+        }
+        XCTAssertTrue(boundary.isHittable, "the history boundary should be visible before sending")
         element(in: app, .conversationSend).tap()
         let live = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS %@", "Scripted reply.")
         ).firstMatch
+        XCTAssertTrue(live.waitForExistence(timeout: 30), "wait for the live reply before checking scroll position")
         XCTAssertTrue(boundary.isHittable, "the live turn must not pull the reader to the bottom")
         XCTAssertFalse(live.isHittable)
         for _ in 0..<6 where !live.isHittable { transcript.swipeUp() }
