@@ -54,6 +54,10 @@ struct ActivityStreamState {
     private var entries: [ActivityStreamEntry.Key: ActivityStreamEntry] = [:]
     private(set) var nextBefore: String?
 
+    init(query: ActivityQuery) {
+        self.query = query
+    }
+
     var chronological: [ActivityStreamEntry] {
         entries.values.map { (entry: $0, date: ControlTimestamp.parse($0.at) ?? .distantPast) }
             .sorted { ($0.date, $0.entry.itemId, $0.entry.seq) < ($1.date, $1.entry.itemId, $1.entry.seq) }
