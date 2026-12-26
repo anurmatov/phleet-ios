@@ -27,8 +27,9 @@ struct MarkdownBlocksView: View {
     var fillsWidth = true
 
     var body: some View {
-        let blocks = ReplyMarkdown.blocks(of: text)
-        let plain = String(ReplyMarkdown.render(text).characters)
+        let parsed = ReplyMarkdown.parsed(text)
+        let blocks = parsed.blocks
+        let plain = parsed.plain
         let firstText = blocks.firstIndex { block in
             if case .text = block { return true }
             return false

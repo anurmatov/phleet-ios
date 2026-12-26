@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 struct AvatarSession: Decodable {
     let userId: String?
@@ -37,13 +38,15 @@ struct AvatarLocator: Hashable {
     }
 }
 
-/// In-memory only, one instance per sign-in. URLs include the advertised cache version.
+/// In-memory only, one instance per sign-in. A locator includes the advertised version, so what is
+/// held for one never goes out of date: a new picture is a new locator.
 @MainActor
 @Observable
 final class AvatarStore {
     private struct Entry {
         let data: Data
-        let etag: String?
+        /// Decoded once, off the main thread. `nil` when the bytes are not a picture.
+        let image: UIImage?
     }
 
     static let maxBytes = 512 * 1024
@@ -51,8 +54,9 @@ final class AvatarStore {
     private let tokens: AccessTokenHolder
     private let serviceToken: AccessServiceToken?
     private let send: (URLRequest) async throws -> (Data, URLResponse)
-    private var entries: [URL: Entry] = [:]
-    private var order: [URL] = []
+    private var entries: [AvatarLocator: Entry] = [:]
+    /// Least recently used first. Not observed, so finding an avatar here redraws nothing.
+    @ObservationIgnored private var order: [AvatarLocator] = []
     private(set) var isActive = true
     private(set) var currentProfile: AvatarSession?
 
@@ -72,27 +76,32 @@ final class AvatarStore {
     }
 
     func data(for locator: AvatarLocator) -> Data? {
-        guard let url = try? locator.url(origin: origin) else { return nil }
-        return entries[url]?.data
+        entries[locator]?.data
+    }
+
+    func image(for locator: AvatarLocator) -> UIImage? {
+        entries[locator]?.image
     }
 
     func load(_ locator: AvatarLocator) async {
-        guard let url = try? locator.url(origin: origin), isActive else { return }
-        let existing = entries[url]
-        do {
-            let (data, response) = try await request(url: url, etag: existing?.etag)
-            guard isActive, !Task.isCancelled else { return }
-            switch response.statusCode {
-            case 304:
-                if let existing { store(existing, at: url) }
-            case 404:
-                entries[url] = nil
-                order.removeAll { $0 == url }
-            case 200 where !data.isEmpty && data.count <= Self.maxBytes:
-                store(Entry(data: data, etag: response.value(forHTTPHeaderField: "ETag")), at: url)
-            default: break
-            }
-        } catch { /* Keep a usable previous version when the network is down. */ }
+        if entries[locator] != nil {
+            markUsed(locator)
+            return
+        }
+        guard let url = try? locator.url(origin: origin), isActive,
+              let (data, response) = try? await request(url: url),
+              response.statusCode == 200, !data.isEmpty, data.count <= Self.maxBytes else { return }
+        let image = await Self.decoded(data)
+        // Another row may have loaded the same avatar meanwhile.
+        guard isActive, !Task.isCancelled, entries[locator] == nil else { return }
+        entries[locator] = Entry(data: data, image: image)
+        markUsed(locator)
+        if order.count > 48 { entries[order.removeFirst()] = nil }
+    }
+
+    private nonisolated static func decoded(_ data: Data) async -> UIImage? {
+        guard let image = UIImage(data: data) else { return nil }
+        return await image.byPreparingForDisplay() ?? image
     }
 
     func profile() async throws -> AvatarSession {
@@ -115,14 +124,12 @@ final class AvatarStore {
         return version
     }
 
-    private func store(_ entry: Entry, at url: URL) {
-        order.removeAll { $0 == url }
-        entries[url] = entry
-        order.append(url)
-        if order.count > 48 { entries[order.removeFirst()] = nil }
+    private func markUsed(_ locator: AvatarLocator) {
+        order.removeAll { $0 == locator }
+        order.append(locator)
     }
 
-    private func request(url: URL, method: String = "GET", etag: String? = nil, body: Data? = nil)
+    private func request(url: URL, method: String = "GET", body: Data? = nil)
         async throws -> (Data, HTTPURLResponse) {
         guard isActive else { throw CancellationError() }
         return try await tokens.authorized { token in
@@ -131,7 +138,6 @@ final class AvatarStore {
                 url: url, method: method, accessToken: token, serviceToken: serviceToken
             )
             request.cachePolicy = .reloadIgnoringLocalCacheData
-            request.setValue(etag, forHTTPHeaderField: "If-None-Match")
             if let body {
                 request.setValue("image/jpeg", forHTTPHeaderField: "Content-Type")
                 request.httpBody = body
