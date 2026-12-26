@@ -44,13 +44,6 @@ struct FleetView: View {
         let instance: String
     }
 
-    init(model: ControlPlaneModel, credential: DeviceCredential, push: PushNotificationsModel?, memory: MemoryModel? = nil) {
-        self.model = model
-        self.credential = credential
-        self.push = push
-        self.memory = memory
-    }
-
     var body: some View {
         List {
             if activityInstance == credential.clientInstanceId, activityModel != nil, appEnvironment.runs != nil {
