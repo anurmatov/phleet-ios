@@ -7,7 +7,7 @@ final class MediaSmokeTests: XCTestCase {
         let app = openMedia()
         XCTAssertTrue(element("avatar.photo", in: app).waitForExistence(timeout: 15))
         XCTAssertTrue(element("avatar.initials", in: app).exists)
-        XCTAssertTrue(element("attachment.gif.image", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["attachment.gif.image"].waitForExistence(timeout: 15))
         XCTAssertEqual(app.buttons["attachment.gif.playback"].label, "Pause GIF")
 
         let picker = app.buttons["reaction.open"].firstMatch
@@ -25,7 +25,7 @@ final class MediaSmokeTests: XCTestCase {
 
     func testReducedMotionGIFStartsPausedAndCanPlay() {
         let app = openMedia(extra: [LaunchArguments.scriptedReduceMotion])
-        XCTAssertTrue(element("attachment.gif.image", in: app).waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["attachment.gif.image"].waitForExistence(timeout: 15))
         let playback = app.buttons["attachment.gif.playback"]
         XCTAssertEqual(playback.label, "Play GIF")
         playback.tap()

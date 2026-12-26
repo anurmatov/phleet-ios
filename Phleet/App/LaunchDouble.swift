@@ -296,9 +296,13 @@ final class ScriptedBackend: FleetAPIClient, ConversationStream {
         afterSeq: Int,
         limit: Int
     ) async throws -> CatchUpResponse {
-        CatchUpResponse(
-            events: [], nextAfterSeq: afterSeq, hasMore: false,
-            protocolVersion: ProtocolVersion.current
+        let eligible = scriptedMedia ? mediaEvents.filter { ($0.seq ?? afterSeq) > afterSeq } : []
+        let page = Array(eligible.prefix(limit))
+        return CatchUpResponse(
+            events: page, nextAfterSeq: page.last?.seq ?? afterSeq, hasMore: eligible.count > page.count,
+            protocolVersion: ProtocolVersion.current,
+            reactions: page.isEmpty ? [:] : ["media-message": scriptedReactions],
+            reactionsAsOfSeq: scriptedMedia ? seq : nil
         )
     }
 

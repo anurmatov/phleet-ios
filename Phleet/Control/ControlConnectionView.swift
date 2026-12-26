@@ -47,13 +47,13 @@ struct ControlConnectionView: View {
                     OwnerConfirmationSection(model: ownerConfirmation)
                 }
 
-                if let avatars = appEnvironment.avatars {
-                    ProfileAvatarSection(store: avatars, fallbackID: appEnvironment.chat?.principalId)
-                }
-
                 signOutSection
 
                 widgetRefreshSection
+
+                if let avatars = appEnvironment.avatars {
+                    ProfileAvatarSection(store: avatars, fallbackID: appEnvironment.chat?.principalId)
+                }
 
                 Section {
                     NavigationLink {

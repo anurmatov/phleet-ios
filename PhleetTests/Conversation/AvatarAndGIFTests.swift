@@ -23,6 +23,34 @@ final class AvatarAndGIFTests: XCTestCase {
         XCTAssertFalse(playback.isPlaying)
     }
 
+    func testScriptedGIFIsAvailableThroughBothHistoryAndCatchUp() async throws {
+        let backend = ScriptedBackend(scriptedMedia: true)
+        let opened = try await backend.openConversation(
+            origin: origin, accessToken: "sample", externalRef: "main",
+            agent: "agent-1", clientInstanceId: "instance"
+        )
+        let history = try await backend.history(
+            origin: origin, accessToken: "sample", conversationId: opened.conversationId,
+            beforeSeq: opened.nextSeq, limit: 1
+        )
+        let catchUp = try await backend.catchUp(
+            origin: origin, accessToken: "sample", conversationId: opened.conversationId,
+            afterSeq: opened.nextSeq - 2, limit: 1
+        )
+        XCTAssertEqual(catchUp.events, history.events)
+        XCTAssertEqual(catchUp.nextAfterSeq, opened.nextSeq - 1)
+        let event = try XCTUnwrap(catchUp.events.first)
+        guard case .submissionText(let payload) = event.payload else { return XCTFail("missing GIF message") }
+        XCTAssertEqual(payload.attachments.first?.contentType, "image/gif")
+
+        let atHead = try await backend.catchUp(
+            origin: origin, accessToken: "sample", conversationId: opened.conversationId,
+            afterSeq: catchUp.nextAfterSeq, limit: 1
+        )
+        XCTAssertTrue(atHead.events.isEmpty)
+        XCTAssertEqual(atHead.nextAfterSeq, catchUp.nextAfterSeq)
+    }
+
     func testAuthenticatedRoomAvatarRevalidatesAndEvictsOnSignOut() async throws {
         let bytes = Data([1, 2, 3])
         var requests: [URLRequest] = []

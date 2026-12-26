@@ -69,9 +69,12 @@ struct GIFView: View {
                 if let open {
                     Button(action: open) { picture(image) }
                         .buttonStyle(.plain)
-                        .accessibilityIdentifier("attachment.gif.open")
+                        .accessibilityLabel("Open animated GIF")
+                        .accessibilityIdentifier("attachment.gif.image")
                 } else {
                     picture(image)
+                        .accessibilityLabel("Animated GIF")
+                        .accessibilityIdentifier("attachment.gif.image")
                 }
             }
             Button(playback.isPlaying ? "Pause GIF" : "Play GIF") { playback.toggle() }
@@ -99,7 +102,5 @@ struct GIFView: View {
     private func picture(_ image: UIImage) -> some View {
         Image(uiImage: image).resizable().scaledToFit()
             .frame(maxWidth: maxSide, maxHeight: maxSide)
-            .accessibilityLabel("Animated GIF")
-            .accessibilityIdentifier("attachment.gif.image")
     }
 }
