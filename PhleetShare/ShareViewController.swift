@@ -1,3 +1,4 @@
+import Intents
 import SwiftUI
 import UIKit
 
@@ -16,7 +17,11 @@ final class ShareViewController: UIViewController {
         let group = AppGroup.identifier
         let preferences = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) == nil
             ? nil : UserDefaults(suiteName: group)
-        let model = ShareModel(actions: QuickActions.live(), preferences: preferences)
+        let intent = extensionContext?.intent as? INSendMessageIntent
+        let model = ShareModel(
+            actions: QuickActions.live(), preferences: preferences,
+            suggestedAgentName: intent?.conversationIdentifier, suggestions: MessageSuggestions.live()
+        )
         self.model = model
 
         let screen = ShareView(
