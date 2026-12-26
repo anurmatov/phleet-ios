@@ -3,21 +3,31 @@ import XCTest
 final class MediaSmokeTests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    func testReactionsAndAnimatedMediaWithAvatarAndInitials() {
+    func testReactionsAndAnimatedMediaOnTheReadersOwnMessage() {
         let app = openMedia()
         XCTAssertTrue(element("avatar.photo", in: app).waitForExistence(timeout: 15))
-        XCTAssertTrue(element("avatar.initials", in: app).exists)
         XCTAssertTrue(app.buttons["attachment.gif.image"].waitForExistence(timeout: 15))
         XCTAssertEqual(app.buttons["attachment.gif.playback"].label, "Pause GIF")
 
         let picker = app.buttons["reaction.open"].firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
+
+        // The reader's own message: no avatar, on the trailing side, with both buttons in one row.
+        let entry = element("conversation.entry", in: app)
+        XCTAssertFalse(entry.descendants(matching: .any)["avatar.initials"].exists)
+        XCTAssertGreaterThan(element("conversation.messageBody", in: app).frame.minX, app.frame.midX)
+        let reply = app.buttons["conversation.reply"].firstMatch
+        XCTAssertTrue(reply.exists)
+        XCTAssertEqual(picker.frame.midY, reply.frame.midY, accuracy: 2)
+        XCTAssertGreaterThan(picker.frame.minX, app.frame.midX)
+
         picker.tap()
         let emoji = app.buttons["reaction.pick.👍"]
         XCTAssertTrue(emoji.waitForExistence(timeout: 10))
         emoji.tap()
         let chip = app.buttons["reaction.chip"]
         XCTAssertTrue(chip.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(chip.frame.minX, app.frame.midX)
         chip.tap()
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: chip)
         wait(for: [gone], timeout: 10)

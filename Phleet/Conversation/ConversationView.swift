@@ -303,6 +303,9 @@ struct ConversationView: View {
                                     reactionRow: model.reactionsAvailable ? {
                                         MessageReactionsView(model: model, eventID: $0, principalID: roomPrincipal)
                                     } : nil,
+                                    addReaction: model.reactionsAvailable ? {
+                                        AddReactionButton(model: model, eventID: $0)
+                                    } : nil,
                                     senderAvatar: senderAvatar
                                 )
                             }
@@ -311,58 +314,23 @@ struct ConversationView: View {
                             systemLineView(line)
 
                         case .recoveredAnswer(let reply):
-                            // Labelled when it is recovered from an earlier turn: it arrives with no
-                            // visible question attached and reads as a duplicate otherwise. A
-                            // message the agent sent first has no label.
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    senderAvatar(reply.actor, true)
-                                    if let actor = reply.actor {
-                                        Text(verbatim: actor.senderLabel(for: roomPrincipal)).font(.caption.weight(.semibold))
-                                    }
+                            AgentReplyView(
+                                reply: reply,
+                                agentName: model.agent.displayName,
+                                roomPrincipal: roomPrincipal,
+                                images: model.images,
+                                speech: speech.tts ? model.speechAudio : nil,
+                                avatar: senderAvatar(reply.actor, true),
+                                reactions: model.reactionsAvailable
+                                    ? MessageReactionsView(model: model, eventID: reply.id, principalID: roomPrincipal)
+                                    : nil,
+                                addReaction: model.reactionsAvailable
+                                    ? AddReactionButton(model: model, eventID: reply.id)
+                                    : nil,
+                                onReply: { message in
+                                    model.startReply(to: message)
+                                    composerFocused = true
                                 }
-                                if reply.isRecovered {
-                                    Text("conversation.recovered")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                                // Its own elements, for the same reason as every other body: text
-                                // merged into an opaque parent cannot be long-pressed, so it cannot
-                                // be selected. An agent's words, so rendered as Markdown.
-                                if !reply.text.isEmpty || reply.attachments.isEmpty {
-                                    MarkdownBlocksView(
-                                        text: reply.text,
-                                        identifier: .conversationReplyBody,
-                                        spokenPrefix: reply.isRecovered
-                                            ? String(localized: "conversation.recovered")
-                                            : (reply.actor?.senderLabel(for: roomPrincipal)
-                                               ?? String(localized: "conversation.speaker.agent")),
-                                        copyActionKey: "conversation.copy.reply"
-                                    )
-                                    .modifier(LinkPreviewMessage(text: reply.text))
-                                }
-                                ForEach(reply.attachments) { attachment in
-                                    SentAttachmentView(attachment: attachment, images: model.images)
-                                }
-                                SpeechPlaybackButton(reply: reply, speech: speech.tts ? model.speechAudio : nil)
-                                if model.reactionsAvailable {
-                                    MessageReactionsView(model: model, eventID: reply.id, principalID: roomPrincipal)
-                                }
-                                if model.room != nil {
-                                    Button("Reply", systemImage: "arrowshape.turn.up.left") {
-                                        model.startReply(to: QuotedMessage(
-                                            eventId: reply.id, author: .agent,
-                                            text: QuotedMessage.excerpt(reply.text), actor: reply.actor
-                                        ))
-                                        composerFocused = true
-                                    }
-                                    .font(.caption)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityElement(children: .contain)
-                            .accessibilityIdentifier(
-                                AccessibilityIdentifier.conversationAgentReply.identifier
                             )
                             .modifier(TranscriptEventTarget(eventID: reply.id, highlighted: model.highlightedEventID))
                         }

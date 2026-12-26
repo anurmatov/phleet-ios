@@ -47,6 +47,10 @@ final class ConversationSmokeTests: XCTestCase {
         let reply = element(in: app, .conversationAgentReply)
         XCTAssertTrue(reply.waitForExistence(timeout: 30), "the terminal never rendered")
 
+        // Each side of the thread keeps to its own side of the screen.
+        XCTAssertGreaterThan(element(in: app, .conversationMessageBody).frame.minX, app.frame.midX)
+        XCTAssertLessThan(element(in: app, .conversationReplyBody).frame.minX, app.frame.midX)
+
         // The scripted server takes images, so the picker is offered and nothing says otherwise.
         XCTAssertTrue(
             element(in: app, .conversationAttach).exists,

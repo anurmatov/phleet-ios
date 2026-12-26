@@ -216,6 +216,52 @@ final class DynamicTypeRenderingTests: XCTestCase {
         )
     }
 
+    func testBothSidesOfARoomRenderAtEverySize() {
+        let quoted = QuotedMessage(eventId: "event-0", author: .agent, text: "An earlier message, long enough to need two lines.")
+        let me = ConversationActor(kind: "user", id: "p1", name: "Sam")
+        let other = ConversationActor(kind: "user", id: "p2", name: "Alex")
+        let messages: [(SubmissionState, ConversationActor, String)] = [
+            (.sending, me, "the reader's own room message"),
+            (.failed(TurnErrorPayload(code: "test", message: "Failed")), me, "the reader's own failed message"),
+            (.sending, other, "another person's room message")
+        ]
+        for (state, actor, label) in messages {
+            var message = record(state)
+            message.actor = actor
+            message.textEventId = "event-1"
+            message.sentAt = Date(timeIntervalSince1970: 1_800_000_000)
+            assertRenders(
+                TranscriptEntryView(
+                    record: message,
+                    activity: nil,
+                    sendAgain: {},
+                    quoted: quoted,
+                    onReply: { _ in },
+                    isRoom: true,
+                    roomPrincipal: "p1"
+                ),
+                label
+            )
+        }
+
+        assertRenders(
+            AgentReplyView(
+                reply: AgentReply(
+                    id: "event-2",
+                    text: "An answer **recovered** from an earlier turn.",
+                    completion: .completed,
+                    isPartial: false,
+                    truncated: false,
+                    isRecovered: true,
+                    at: Date(timeIntervalSince1970: 1_800_000_000)
+                ),
+                agentName: "An agent with a long display name",
+                onReply: { _ in }
+            ),
+            "a recovered answer"
+        )
+    }
+
     func testAClosedActivityCardRendersAtEverySize() {
         var completed = record(.completed(TurnFinalPayload(
             text: "Done", completion: .completed, isPartial: false, truncated: false, mergedSubmissionIds: []

@@ -23,6 +23,9 @@ struct MarkdownBlocksView: View {
     /// The name of the copy action, for VoiceOver. No action when `nil`.
     var copyActionKey: LocalizedStringKey?
 
+    /// `false` in a bubble, which is only as wide as its words. Code and tables still take the width.
+    var fillsWidth = true
+
     var body: some View {
         let blocks = ReplyMarkdown.blocks(of: text)
         let plain = String(ReplyMarkdown.render(text).characters)
@@ -43,7 +46,7 @@ struct MarkdownBlocksView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
     }
 
     @ViewBuilder
@@ -53,7 +56,7 @@ struct MarkdownBlocksView: View {
         let body = Text(rendered)
             .font(.body)
             .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
             .accessibilityIdentifier(identifier?.identifier ?? "")
             .accessibilityLabel(label)
 
