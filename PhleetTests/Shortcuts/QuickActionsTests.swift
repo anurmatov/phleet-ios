@@ -28,6 +28,19 @@ final class QuickActionsTests: XCTestCase {
         }
     }
 
+    func testOversizedGIFIsRefusedBeforeSigningInOrUploading() async {
+        let control = FakeControlAPI()
+        let chat = FakeFleetAPI()
+        let actions = makeActions(control: control, chat: chat)
+        let oversized = ScriptedBackend.mediaGIF + Data(count: ImagePreparation.maxBytes)
+
+        let failed = await failure { try await actions.send("", images: [oversized], toAgentNamed: "agent-1") }
+
+        XCTAssertEqual(failed, .gifTooLarge)
+        XCTAssertTrue(control.calls.isEmpty)
+        XCTAssertTrue(chat.calls.isEmpty)
+    }
+
     // MARK: - Signing in
 
     func testWithNoSignInNothingIsAskedOfAnyServer() async {

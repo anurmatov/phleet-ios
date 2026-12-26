@@ -131,6 +131,7 @@ final class FakeFleetAPI: FleetAPIClient {
     private(set) var submittedReplyTargets: [String?] = []
 
     /// What each reservation said it was reserving: its kind, declared type and label.
+    private(set) var uploadedFiles: [(contentType: String, data: Data)] = []
     private(set) var reservedFiles: [(kind: String, contentType: String, fileName: String)] = []
 
     // MARK: - Convenience readers
@@ -364,6 +365,7 @@ final class FakeFleetAPI: FleetAPIClient {
     ) async throws -> SealedAttachmentResponse {
         try lock.withLock {
             // Not recorded among the access tokens: this route is never given one.
+            uploadedFiles.append((contentType: contentType, data: data))
             calls.append(
                 .uploadAttachment(
                     attachmentId: attachmentId,

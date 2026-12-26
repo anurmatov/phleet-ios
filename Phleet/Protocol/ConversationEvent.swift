@@ -58,6 +58,7 @@ struct ConversationEvent: Equatable, Sendable {
     let kind: EventKind
     let identity: EventIdentity
     let actor: ConversationActor?
+    let reactionUpdate: ReactionUpdate?
     let payload: EventPayload
 
     init(
@@ -68,7 +69,8 @@ struct ConversationEvent: Equatable, Sendable {
         payload: EventPayload = .none,
         emittedAt: String? = nil,
         protocolVersion: String? = ProtocolVersion.current,
-        actor: ConversationActor? = nil
+        actor: ConversationActor? = nil,
+        reactionUpdate: ReactionUpdate? = nil
     ) {
         self.protocolVersion = protocolVersion
         self.eventId = eventId
@@ -77,6 +79,7 @@ struct ConversationEvent: Equatable, Sendable {
         self.kind = kind
         self.identity = identity
         self.actor = actor
+        self.reactionUpdate = reactionUpdate
         self.payload = payload
     }
 }
@@ -115,6 +118,8 @@ extension ConversationEvent: Decodable {
             forKey: .payload
         )
         actor = container.lenient(ConversationActor.self, .actor)
+        reactionUpdate = decodedKind == .reactionUpdated
+            ? container.lenient(ReactionUpdate.self, .payload) : nil
         payload = EventPayload(kind: decodedKind, container: payloadContainer)
     }
 
@@ -230,7 +235,8 @@ extension EventPayload {
                     isPartial: EventPayload.bool(container, "isPartial"),
                     truncated: EventPayload.bool(container, "truncated"),
                     mergedSubmissionIds: EventPayload.strings(container, "mergedSubmissionIds"),
-                    attachments: EventPayload.attachments(container, "attachments")
+                    attachments: EventPayload.attachments(container, "attachments"),
+                    reactionOnly: EventPayload.bool(container, "reactionOnly") ?? false
                 )
             )
 
@@ -285,7 +291,7 @@ extension EventPayload {
                 )
             )
 
-        case .unknown:
+        case .reactionUpdated, .unknown:
             self = .none
         }
     }

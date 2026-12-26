@@ -49,7 +49,8 @@ struct LaunchDouble {
         let backend = ScriptedBackend(
             tallTranscript: arguments.contains(LaunchArguments.tallTranscript),
             restoredHistory: arguments.contains(LaunchArguments.restoredHistory),
-            slowTurn: arguments.contains(LaunchArguments.slowTurn)
+            slowTurn: arguments.contains(LaunchArguments.slowTurn),
+            scriptedMedia: arguments.contains(LaunchArguments.scriptedMedia)
         )
         let humanMode: String? = arguments.contains(LaunchArguments.humanInputChoice) ? "choice"
             : arguments.contains(LaunchArguments.humanInputText) ? "text"
@@ -116,8 +117,56 @@ final class ScriptedBackend: FleetAPIClient, ConversationStream {
     /// Attachment bytes by identifier, as uploaded.
     private var attachmentBytes: [String: Data] = [:]
     private var reserved = 0
+    private let scriptedMedia: Bool
+    private var scriptedReactions: [MessageReaction] = []
 
-    init(tallTranscript: Bool = false, restoredHistory: Bool = false, slowTurn: Bool = false) {
+    // Two synthetic test-pattern frames. The same original bytes are used in playback and upload tests.
+    static let mediaGIF = Data(base64Encoded:
+        "R0lGODlhDAAMAPcfMQAAACQAAEgAAGwAAJAAALQAANgAAPwAAAAkACQkAEgkAGwkAJAkALQkANgkAPwkAABIACRIAEhIAGxI"
+            + "AJBIALRIANhIAPxIAABsACRsAEhsAGxsAJBsALRsANhsAPxsAACQACSQAEiQAGyQAJCQALSQANiQAPyQAAC0ACS0AEi0AGy0"
+            + "AJC0ALS0ANi0APy0AADYACTYAEjYAGzYAJDYALTYANjYAPzYAAD8ACT8AEj8AGz8AJD8ALT8ANj8APz8AAAAVSQAVUgAVWwA"
+            + "VZAAVbQAVdgAVfwAVQAkVSQkVUgkVWwkVZAkVbQkVdgkVfwkVQBIVSRIVUhIVWxIVZBIVbRIVdhIVfxIVQBsVSRsVUhsVWxs"
+            + "VZBsVbRsVdhsVfxsVQCQVSSQVUiQVWyQVZCQVbSQVdiQVfyQVQC0VSS0VUi0VWy0VZC0VbS0Vdi0Vfy0VQDYVSTYVUjYVWzY"
+            + "VZDYVbTYVdjYVfzYVQD8VST8VUj8VWz8VZD8VbT8Vdj8Vfz8VQAAqiQAqkgAqmwAqpAAqrQAqtgAqvwAqgAkqiQkqkgkqmwk"
+            + "qpAkqrQkqtgkqvwkqgBIqiRIqkhIqmxIqpBIqrRIqthIqvxIqgBsqiRsqkhsqmxsqpBsqrRsqthsqvxsqgCQqiSQqkiQqmyQ"
+            + "qpCQqrSQqtiQqvyQqgC0qiS0qki0qmy0qpC0qrS0qti0qvy0qgDYqiTYqkjYqmzYqpDYqrTYqtjYqvzYqgD8qiT8qkj8qmz8"
+            + "qpD8qrT8qtj8qvz8qgAA/yQA/0gA/2wA/5AA/7QA/9gA//wA/wAk/yQk/0gk/2wk/5Ak/7Qk/9gk//wk/wBI/yRI/0hI/2xI"
+            + "/5BI/7RI/9hI//xI/wBs/yRs/0hs/2xs/5Bs/7Rs/9hs//xs/wCQ/ySQ/0iQ/2yQ/5CQ/7SQ/9iQ//yQ/wC0/yS0/0i0/2y0"
+            + "/5C0/7S0/9i0//y0/wDY/yTY/0jY/2zY/5DY/7TY/9jY//zY/wD8/yT8/0j8/2z8/5D8/7T8/9j8//z8/yH/C05FVFNDQVBF"
+            + "Mi4wAwEAAAAh+QQEMgAfACwAAAAADAAMAAAIXgABADiAA8cPYMCO4cP3T+CBY8eA/fiB4wBDgfggSqR44EDDfxkjTqx4QCBI"
+            + "jSM7mgy5keRKlBxLAjgpMubLmi4PnPjBAwcufOCAETt25MAHnjjwABV67JBDmBUZBgQAIfkEBTIAAAAsAAAJAAwAAgAACBwA"
+            + "T/zggQMPPnDAiB07cuDDjx04cB1MeOzQgYAAADs="
+    )!
+
+    private var mediaEvents: [ConversationEvent] {
+        [ConversationEvent(
+            eventId: "media-message", seq: 40, kind: .submissionText,
+            identity: EventIdentity(submissionId: "media-submission"),
+            payload: .submissionText(SubmissionTextPayload(text: "A synthetic GIF", attachments: [
+                AttachmentDescriptor(attachmentId: "media-gif", contentType: "image/gif",
+                                     byteSize: Self.mediaGIF.count, fileName: "pattern.gif")
+            ]))
+        )]
+    }
+
+    func setReaction(origin: URL, accessToken: String, conversationId: String,
+                     eventId: String, emoji: String, add: Bool) async throws -> ReactionsResponse {
+        guard scriptedMedia, eventId == "media-message" else { throw FleetAPIError.unexpectedStatus(404) }
+        scriptedReactions.removeAll { $0.emoji == emoji }
+        if add {
+            scriptedReactions.append(MessageReaction(emoji: emoji, actors: [
+                ConversationActor(kind: "user", id: "scripted-principal", name: "Scripted person")
+            ]))
+        }
+        seq += 1
+        return ReactionsResponse(protocolVersion: ProtocolVersion.current, eventId: eventId,
+                                 reactions: scriptedReactions, reactionsAsOfSeq: seq)
+    }
+
+
+    init(tallTranscript: Bool = false, restoredHistory: Bool = false, slowTurn: Bool = false,
+         scriptedMedia: Bool = false) {
+        self.scriptedMedia = scriptedMedia
         self.tallTranscript = tallTranscript
         self.restoredHistory = restoredHistory
         self.slowTurn = slowTurn
@@ -247,9 +296,13 @@ final class ScriptedBackend: FleetAPIClient, ConversationStream {
         afterSeq: Int,
         limit: Int
     ) async throws -> CatchUpResponse {
-        CatchUpResponse(
-            events: [], nextAfterSeq: afterSeq, hasMore: false,
-            protocolVersion: ProtocolVersion.current
+        let eligible = scriptedMedia ? mediaEvents.filter { ($0.seq ?? afterSeq) > afterSeq } : []
+        let page = Array(eligible.prefix(limit))
+        return CatchUpResponse(
+            events: page, nextAfterSeq: page.last?.seq ?? afterSeq, hasMore: eligible.count > page.count,
+            protocolVersion: ProtocolVersion.current,
+            reactions: page.isEmpty ? [:] : ["media-message": scriptedReactions],
+            reactionsAsOfSeq: scriptedMedia ? seq : nil
         )
     }
 
@@ -260,13 +313,15 @@ final class ScriptedBackend: FleetAPIClient, ConversationStream {
         beforeSeq: Int,
         limit: Int
     ) async throws -> CatchUpResponse {
-        let history = restoredHistory ? Self.restoredEvents : tallTranscript ? seededEvents : []
+        let history = scriptedMedia ? mediaEvents : restoredHistory ? Self.restoredEvents : tallTranscript ? seededEvents : []
         let eligible = history.filter { ($0.seq ?? beforeSeq) < beforeSeq }
         // The tall UI fixture uses a smaller page to reach its first history boundary quickly.
         let page = eligible.suffix(tallTranscript ? min(limit, 8) : limit)
         return CatchUpResponse(
             events: Array(page), nextAfterSeq: beforeSeq - 1, hasMore: eligible.count > page.count,
-            protocolVersion: ProtocolVersion.current
+            protocolVersion: ProtocolVersion.current,
+            reactions: scriptedMedia ? ["media-message": scriptedReactions] : [:],
+            reactionsAsOfSeq: scriptedMedia ? seq : nil
         )
     }
 
@@ -472,6 +527,7 @@ final class ScriptedBackend: FleetAPIClient, ConversationStream {
         accessToken: String,
         attachmentId: String
     ) async throws -> Data {
+        if scriptedMedia, attachmentId == "media-gif" { return Self.mediaGIF }
         guard let data = attachmentBytes[attachmentId] else {
             throw FleetAPIError.unexpectedStatus(404)
         }
@@ -1129,7 +1185,7 @@ final class ScriptedControlBackend: ControlAPIClient, ControlLiveStream, AgentLo
         ChatAgentList(
             available: true,
             agents: [
-                ChatAgent(agentName: "scripted-builder", displayName: "Scripted builder"),
+                ChatAgent(agentName: "scripted-builder", displayName: "Scripted builder", avatarVersion: "0123456789ab"),
                 ChatAgent(
                     agentName: ScriptedControlBackend.chatOffAgent,
                     displayName: "Scripted quiet"
@@ -1195,4 +1251,24 @@ final class ScriptedPushSystem: PushSystem {
 struct ScriptedOwnerCheck: OwnerCheck {
     var canEvaluate: Bool { true }
     func evaluate(reason: String) async -> Bool { true }
+}
+
+enum ScriptedAvatarTransport {
+    static func send(_ request: URLRequest) throws -> (Data, URLResponse) {
+        let url = request.url!
+        let status: Int
+        let data: Data
+        switch url.path {
+        case "/api/auth/session":
+            status = 200
+            data = Data(#"{"userId":"scripted-principal","displayName":"Scripted person"}"#.utf8)
+        case "/api/avatars/agents/scripted-builder":
+            status = 200
+            data = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAACXBIWXMAAAABAAAAAQBPJcTWAAAAFUlEQVR4nGNgYPhHIhrVMKph2GoAAAvM/gFuVngMAAAAAElFTkSuQmCC")!
+        default:
+            status = 404
+            data = Data()
+        }
+        return (data, HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
 }

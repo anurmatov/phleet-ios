@@ -51,6 +51,10 @@ struct ControlConnectionView: View {
 
                 widgetRefreshSection
 
+                if let avatars = appEnvironment.avatars {
+                    ProfileAvatarSection(store: avatars, fallbackID: appEnvironment.chat?.principalId)
+                }
+
                 Section {
                     NavigationLink {
                         AboutView()

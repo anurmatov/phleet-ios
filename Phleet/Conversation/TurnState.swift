@@ -181,6 +181,13 @@ struct SubmissionRecord: Equatable, Sendable, Identifiable {
         activitySteps.compactMap { if case .message(let said) = $0 { return said }; return nil }
     }
 
+    var isEmptyReactionTurn: Bool {
+        if case .completed(let payload) = state {
+            return payload.reactionOnly && text == nil && attachments.isEmpty && activitySteps.isEmpty
+        }
+        return false
+    }
+
     var activityStepCount: Int { activitySteps.reduce(0) { $0 + $1.count } }
 
     func activityIsExpanded(manual: Bool?, target: String?) -> Bool {
@@ -511,6 +518,7 @@ struct TurnStateMachine: Equatable, Sendable {
         guard appliedEventIds.insert(event.eventId).inserted else { return false }
         actions.append(.event(event))
 
+        if event.kind == .reactionUpdated { return true }
         guard event.kind.isRendered else {
             ignoredEventKinds.append(event.kind.rawValue)
             return true
@@ -817,7 +825,7 @@ struct TurnStateMachine: Equatable, Sendable {
             newlyClosed.insert(id)
         }
 
-        if case .turnFinal(let payload) = event.payload,
+        if case .turnFinal(let payload) = event.payload, !payload.reactionOnly,
            let owner = closure.replyOwnerId,
            newlyClosed.contains(owner) {
             records[owner]?.reply = AgentReply(
@@ -833,7 +841,10 @@ struct TurnStateMachine: Equatable, Sendable {
             )
         }
 
-        if !newlyClosed.isEmpty {
+        let silent: Bool
+        if case .turnFinal(let payload) = event.payload { silent = payload.reactionOnly }
+        else { silent = false }
+        if !silent && !newlyClosed.isEmpty {
             pendingAnnouncements.append(
                 TerminalAnnouncement(
                     id: event.eventId,

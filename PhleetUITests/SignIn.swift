@@ -28,8 +28,12 @@ enum SignIn {
         // As long as the other two waits here: on a cold simulator the first launch is slow enough
         // that reading the code overran ten seconds (PR #30's first UI test, 2026-11-13).
         let connect = element(in: app, .setupConnect)
+        if !connect.waitForExistence(timeout: 5),
+           scan.exists, scan.isHittable, scan.isEnabled {
+            scan.tap()
+        }
         XCTAssertTrue(
-            connect.waitForExistence(timeout: 30),
+            connect.waitForExistence(timeout: 25),
             "the setup code was not read",
             file: file,
             line: line

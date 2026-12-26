@@ -63,6 +63,8 @@ struct TranscriptEntryView: View {
     var roomPrincipal: String?
     var stopRoomTurn: (() -> Void)?
     var stoppingRoomTurn = false
+    var reactionRow: ((String) -> MessageReactionsView)?
+    var senderAvatar: ((ConversationActor?, Bool) -> AvatarView)?
 
     @State private var activityExpanded: Bool?
 
@@ -96,11 +98,17 @@ struct TranscriptEntryView: View {
 
             if !isRoom || record.actor?.kind != "agent" {
                 VStack(alignment: .leading, spacing: 6) {
-                    if isRoom, let actor = record.actor {
-                        Text(verbatim: actor.senderLabel(for: roomPrincipal))
-                            .font(.caption.weight(.semibold))
+                    if record.textEventId != nil {
+                        HStack {
+                            senderAvatar?(record.actor, false)
+                            if isRoom, let actor = record.actor {
+                                Text(verbatim: actor.senderLabel(for: roomPrincipal))
+                                    .font(.caption.weight(.semibold))
+                            }
+                        }
                     }
                     humanBody
+                    if let id = record.textEventId { reactionRow?(id) }
                 }
                 .modifier(TranscriptEventTarget(eventID: record.textEventId, highlighted: highlightedEventID))
             }
@@ -265,8 +273,11 @@ struct TranscriptEntryView: View {
 
     private func replyView(_ reply: AgentReply) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let actor = reply.actor {
-                Text(verbatim: actor.senderLabel(for: roomPrincipal)).font(.caption.weight(.semibold))
+            HStack {
+                senderAvatar?(reply.actor, true)
+                if let actor = reply.actor {
+                    Text(verbatim: actor.senderLabel(for: roomPrincipal)).font(.caption.weight(.semibold))
+                }
             }
             if reply.isRecovered {
                 Text("conversation.recovered")
@@ -292,6 +303,7 @@ struct TranscriptEntryView: View {
             }
             SpeechPlaybackButton(reply: reply, speech: speech)
             messageFooter(at: reply.at, eventId: reply.id, text: reply.text)
+            reactionRow?(reply.id)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -363,6 +375,7 @@ struct TranscriptEntryView: View {
                     .foregroundStyle(.secondary)
             }
             messageFooter(at: said.at, eventId: said.id, text: said.text)
+            reactionRow?(said.id)
         }
         .padding(.leading, 10)
         .overlay(alignment: .leading) {

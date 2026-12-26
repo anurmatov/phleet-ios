@@ -63,6 +63,59 @@ final class SharedItemsTests: XCTestCase {
         XCTAssertEqual(model.skippedImageCount, 0)
     }
 
+    func testSharedGIFPrefersOriginalBytesAndUploadsAsGIF() async {
+        let gif = ScriptedBackend.mediaGIF
+        let provider = NSItemProvider(item: sampleImage(), typeIdentifier: UTType.image.identifier)
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.gif.identifier, visibility: .all) { completion in
+            completion(gif, nil)
+            return nil
+        }
+        let chat = FakeFleetAPI()
+        let model = gifModel(chat: chat)
+        await model.loadAgents()
+
+        await SharedItems.load(providers: [provider], into: model)
+        XCTAssertEqual(model.images, [gif])
+        await model.send()
+
+        XCTAssertEqual(model.sending, .sent(agentName: "Agent One"))
+        XCTAssertEqual(chat.reservedFiles.map(\.contentType), ["image/gif"])
+        XCTAssertEqual(chat.reservedFiles.map(\.fileName), ["image.gif"])
+        XCTAssertEqual(chat.uploadedFiles.map(\.contentType), ["image/gif"])
+        XCTAssertEqual(chat.uploadedFiles.map(\.data), [gif])
+    }
+
+    func testOversizedSharedGIFIsRejectedBeforeConversionOrUpload() async {
+        let oversized = ScriptedBackend.mediaGIF + Data(count: ImagePreparation.maxBytes)
+        let provider = NSItemProvider(item: oversized as NSData, typeIdentifier: UTType.gif.identifier)
+        let chat = FakeFleetAPI()
+        let model = gifModel(chat: chat)
+        await model.loadAgents()
+
+        await SharedItems.load(providers: [provider], into: model)
+        XCTAssertTrue(model.skippedOversizedGIF)
+        XCTAssertTrue(model.images.isEmpty)
+        XCTAssertFalse(model.canSend)
+        await model.send()
+        XCTAssertTrue(chat.calls.isEmpty)
+    }
+
+    private func gifModel(chat: FakeFleetAPI) -> ShareModel {
+        let control = FakeControlAPI()
+        control.chatAgentsResult = .success(ChatAgentList(
+            available: true, agents: [ChatAgent(agentName: "agent-1", displayName: "Agent One")]
+        ))
+        return ShareModel(actions: QuickActions(
+            credentialStore: InMemoryCredentialStore(credential: .fixture),
+            controlAPI: control,
+            makeChatAPI: { _ in chat },
+            newIdentifier: { "share-test" }
+        ), prepareImage: { _ in
+            XCTFail("Original GIF data must not be converted to JPEG")
+            return nil
+        })
+    }
+
     func testEmptyUnreadableAndNonImageItems() async {
         let empty = NSItemProvider(item: NSData(), typeIdentifier: UTType.image.identifier)
         let emptyBytes = await SharedItems.imageData(from: empty)

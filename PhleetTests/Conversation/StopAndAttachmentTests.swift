@@ -385,6 +385,40 @@ final class StopAndAttachmentTests: XCTestCase {
         XCTAssertEqual(model.draftImages.count, ConversationModel.maxImagesPerMessage)
     }
 
+    func testGIFKeepsItsOriginalBytesAndOversizedGIFIsRefused() {
+        let model = makeModel(api: FakeFleetAPI(), stream: FakeConversationStream(), prepareImage: { _ in
+            XCTFail("GIF must not go through JPEG preparation")
+            return nil
+        })
+        let data = ScriptedBackend.mediaGIF
+        XCTAssertTrue(model.addImage(data))
+        XCTAssertEqual(model.draftImages.first?.jpeg, data)
+        XCTAssertEqual(model.draftImages.first?.imageContentType, "image/gif")
+        var oversized = data
+        oversized.append(Data(count: ConversationModel.maxFileBytes))
+        XCTAssertFalse(model.addImage(oversized))
+        XCTAssertEqual(model.attachmentFailure, .fileTooLarge)
+    }
+
+    func testOversizedGIFErrorSurvivesALaterValidPhotoInTheBatch() {
+        let model = makeModel(api: FakeFleetAPI(), stream: FakeConversationStream())
+        let oversized = ScriptedBackend.mediaGIF + Data(count: ConversationModel.maxFileBytes)
+        let photo = Data("synthetic photo".utf8)
+
+        XCTAssertTrue(model.beginAttachmentPreparation())
+        XCTAssertFalse(model.addImage(oversized))
+        XCTAssertTrue(model.addImage(photo))
+        model.finishAttachmentPreparation()
+
+        XCTAssertEqual(model.attachmentFailure, .fileTooLarge)
+        XCTAssertEqual(model.draftImages.map(\.jpeg), [photo])
+
+        XCTAssertTrue(model.beginAttachmentPreparation())
+        XCTAssertTrue(model.addImage(photo))
+        model.finishAttachmentPreparation()
+        XCTAssertNil(model.attachmentFailure)
+    }
+
     func testRemovingAPickedImageTakesItOutOfTheMessage() {
         let model = makeModel(
             api: FakeFleetAPI(),

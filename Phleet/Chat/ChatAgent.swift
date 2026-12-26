@@ -9,17 +9,19 @@ struct ChatAgent: Hashable, Sendable, Identifiable, Decodable {
 
     /// What a person calls it. The orchestrator falls back to the name, and so does this.
     let displayName: String
+    let avatarVersion: String?
 
     var id: String { agentName }
 
-    init(agentName: String, displayName: String) {
+    init(agentName: String, displayName: String, avatarVersion: String? = nil) {
         self.agentName = agentName
         self.displayName = displayName
+        self.avatarVersion = avatarVersion
     }
 
     private enum CodingKeys: String, CodingKey {
         case agentName
-        case displayName
+        case displayName, avatarVersion
     }
 
     /// An entry without a name cannot be chatted with and is dropped by the list; a missing or
@@ -37,6 +39,7 @@ struct ChatAgent: Hashable, Sendable, Identifiable, Decodable {
         let display = container.lenient(String.self, .displayName)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         agentName = name
+        avatarVersion = container.lenient(String.self, .avatarVersion)
         if let display, !display.isEmpty {
             displayName = display
         } else {

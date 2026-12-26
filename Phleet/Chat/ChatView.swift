@@ -29,7 +29,16 @@ struct ChatView: View {
                     ForEach(model.rooms) { room in
                         NavigationLink(value: RoomRoute(id: room.id)) {
                             VStack(alignment: .leading) {
-                                Text(verbatim: room.title ?? "")
+                                HStack {
+                                    if let participant = room.participants?.first(where: { $0.kind == "agent" }) {
+                                        AvatarView(name: model.agent(named: participant.id)?.displayName ?? participant.id,
+                                                   locator: AvatarLocator(id: participant.id, kind: participant.kind,
+                                                                          version: participant.avatarVersion, roomID: room.id))
+                                    } else {
+                                        AvatarView(name: room.title ?? "", locator: AvatarLocator(id: room.id, kind: "room"))
+                                    }
+                                    Text(verbatim: room.title ?? "")
+                                }
                                 Text("\((room.members ?? []).count) people · \((room.agents ?? []).count) agents")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -140,7 +149,7 @@ struct ChatView: View {
                 model: model.conversation(for: agent),
                 speech: model.speech,
                 onSeen: { position in model.markSeen(agent, position: position) },
-                openAgent: agentOpener(for: agent)
+                openAgent: agentOpener(for: agent), roomPrincipal: model.principalId
             )
             .toolbar(.hidden, for: .tabBar)
         }
@@ -196,6 +205,9 @@ struct ChatAgentRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
+            AvatarView(name: agent.displayName, locator: AvatarLocator(
+                id: agent.id, kind: "agent", version: agent.avatarVersion ?? fleetAgent?.avatarVersion
+            ))
             if let fleetAgent {
                 Image(systemName: fleetAgent.health.symbolName)
                     .foregroundStyle(fleetAgent.health.tint)

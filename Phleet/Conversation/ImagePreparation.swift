@@ -4,7 +4,7 @@ import UIKit
 /// Getting a picked photo into the one shape the chat service takes.
 ///
 /// The server accepts JPEG, PNG, GIF and WebP and refuses everything else at reservation — HEIC
-/// included, which is what an iPhone's camera writes. Every picked image is therefore re-encoded
+/// included, which is what an iPhone's camera writes. Picked still images are re-encoded
 /// here as JPEG, scaled so its long side is at most `maxSide` and squeezed until it is under the
 /// server's size limit. Nothing is uploaded from here; this only produces the bytes.
 enum ImagePreparation {
@@ -12,13 +12,22 @@ enum ImagePreparation {
     /// The server's limit for one attachment.
     static let maxBytes = 8 * 1024 * 1024
 
+    static func isGIF(_ data: Data) -> Bool {
+        data.starts(with: "GIF87a".utf8) || data.starts(with: "GIF89a".utf8)
+    }
+
     /// The longest side sent. A screenshot stays legible at this size and a twelve-megapixel
     /// photo stops costing megabytes of upload for detail no model reads.
     static let maxSide: CGFloat = 2048
 
     /// The picked bytes as a JPEG within the limits, or `nil` when they are not an image this
     /// phone can read or cannot be brought under the limit.
-    static func jpeg(from data: Data, maxBytes: Int = ImagePreparation.maxBytes) -> Data? {
+    static func avatarJPEG(from data: Data) -> Data? {
+        jpeg(from: data, maxBytes: 512 * 1024, maxSide: 256)
+    }
+
+    static func jpeg(from data: Data, maxBytes: Int = ImagePreparation.maxBytes,
+                     maxSide: CGFloat = ImagePreparation.maxSide) -> Data? {
         guard let image = UIImage(data: data) else { return nil }
         let scaled = scaledDown(image, maxSide: maxSide)
 

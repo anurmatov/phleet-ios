@@ -231,6 +231,20 @@ final class URLSessionFleetAPIClient: FleetAPIClient {
         )
     }
 
+    func setReaction(origin: URL, accessToken: String, conversationId: String,
+                     eventId: String, emoji: String, add: Bool) async throws -> ReactionsResponse {
+        let path = "/v1/conversations/" + escaped(conversationId) + "/events/" + escaped(eventId) + "/reactions"
+        if add {
+            return try await post(origin: origin, path: path, accessToken: accessToken,
+                                  body: ReactionBody(emoji: emoji), method: "PUT")
+        }
+        let request = Self.request(
+            url: try Self.routeURL(origin: origin, path: path, query: [URLQueryItem(name: "emoji", value: emoji)]),
+            method: "DELETE", accessToken: accessToken, serviceToken: serviceToken
+        )
+        return try await perform(request)
+    }
+
     func saveRoom(origin: URL, accessToken: String, id: String?, body: RoomBody) async throws -> RoomResponse {
         let path = "/v1/rooms" + (id.map { "/" + escaped($0) } ?? "")
         return try await post(

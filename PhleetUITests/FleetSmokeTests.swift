@@ -185,8 +185,11 @@ final class FleetSmokeTests: XCTestCase {
         let app = SignIn.launch()
 
         element(in: app, .fleetConnection).tap()
+        XCTAssertTrue(element(in: app, .connectionAddress).waitForExistence(timeout: 10),
+                      "the connection sheet did not open")
         let signOut = element(in: app, .connectionSignOut)
         XCTAssertTrue(signOut.waitForExistence(timeout: 30), "signing out is not offered")
+        XCTAssertTrue(signOut.isHittable, "signing out requires scrolling past other settings")
         signOut.tap()
 
         let confirm = element(in: app, .connectionSignOutConfirm)

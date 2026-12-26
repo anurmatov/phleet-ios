@@ -149,6 +149,9 @@ struct ShareView: View {
             if model.skippedImageCount > 0 {
                 Text("share.images.skipped")
             }
+            if model.skippedOversizedGIF {
+                Text(verbatim: QuickActions.Failure.gifTooLarge.localizedMessage)
+            }
         }
     }
 

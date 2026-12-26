@@ -19,6 +19,7 @@ struct QuickActionError: Error, CustomLocalizedStringResourceConvertible {
         case .agentUnavailable: return "shortcut.failure.agentUnavailable"
         case .tooLong: return "shortcut.failure.tooLong"
         case .imagesUnsupported: return "shortcut.failure.imagesUnsupported"
+        case .gifTooLarge: return "conversation.attachment.failure.fileTooLarge"
         case .refused: return "shortcut.failure.refused"
         }
     }
