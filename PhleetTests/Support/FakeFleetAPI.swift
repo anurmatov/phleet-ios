@@ -103,6 +103,9 @@ final class FakeFleetAPI: FleetAPIClient {
         .success(CursorAcceptedResponse(protocolVersion: ProtocolVersion.current))
     ]
 
+    /// Lets a test keep the optional activity response pending while the picker is usable.
+    var beforeConversations: (() async -> Void)?
+
     var conversationsResults: [Result<ConversationListResponse, Error>] = [
         .success(ConversationListResponse(
             conversations: [],
@@ -320,7 +323,8 @@ final class FakeFleetAPI: FleetAPIClient {
     }
 
     func conversations(origin: URL, accessToken: String) async throws -> ConversationListResponse {
-        try lock.withLock {
+        await beforeConversations?()
+        return try lock.withLock {
             calls.append(.conversations)
             accessTokensPresented.append(accessToken)
             return try Self.next(&conversationsResults)

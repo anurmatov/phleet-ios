@@ -37,6 +37,7 @@ final class ShareModel {
     private let suggestions: MessageSuggestions?
     private var loadedSignIn: DeviceCredential?
     private var chosenAgentName: String?
+    private var isLoadingActivity = false
     private(set) var avatars: AvatarStore?
 
     private(set) var agents: Agents = .loading
@@ -84,7 +85,7 @@ final class ShareModel {
         for name in [chosenAgentName, suggestedAgentName, remembered].compactMap({ $0 }) {
             if let agent = listedAgents.first(where: { $0.agentName == name }) { return agent }
         }
-        return listedAgents.first
+        return isLoadingActivity ? nil : listedAgents.first
     }
 
     /// Something to send, someone to send it to, and no send already under way.
@@ -97,6 +98,9 @@ final class ShareModel {
 
     /// Reads who can be chatted with.
     func loadAgents() async {
+        guard !isLoadingActivity else { return }
+        isLoadingActivity = true
+        defer { isLoadingActivity = false }
         agents = .loading
         do {
             let activity = try await actions.shareRecipients { listed, credential in
@@ -157,6 +161,7 @@ final class ShareModel {
     /// person decides, with the failure in front of them.
     func send() async {
         guard canSend, let agent = selectedAgent, let loadedSignIn else { return }
+        chosenAgentName = agent.agentName
         sending = .sending
         do {
             try await actions.send(text, images: images, toAgentNamed: agent.agentName, expectedSignIn: loadedSignIn)

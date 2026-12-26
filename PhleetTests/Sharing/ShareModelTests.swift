@@ -78,6 +78,49 @@ final class ShareModelTests: XCTestCase {
         XCTAssertEqual(model.selectedAgent, reviewer)
     }
 
+    func testDelayedActivityDoesNotSelectProvisionallyOrChangeTheRetryRecipient() async throws {
+        let suite = "PhleetShareTests.\(UUID())"
+        let preferences = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        defer { release.finish() }
+        let chat = FakeFleetAPI()
+        chat.beforeConversations = { for await _ in gate { break } }
+        chat.conversationsResults = [.success(.init(conversations: [
+            ConversationSummary(conversationId: "reviewer-thread", agent: reviewer.agentName,
+                                externalRef: "main", nextSeq: 3, lastActivityAt: Date(timeIntervalSince1970: 30))
+        ], protocolVersion: ProtocolVersion.current))]
+        chat.submitResults.insert(.failure(FleetAPIError.transport("offline")), at: 0)
+        let model = makeModel(control: listing([builder, reviewer]), chat: chat, text: "hello", preferences: preferences)
+        let loading = Task { await model.loadAgents() }
+        for _ in 0..<500 where model.listedAgents.isEmpty {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(model.listedAgents, [builder, reviewer])
+        XCTAssertNil(model.selectedAgent)
+        XCTAssertFalse(model.canSend)
+
+        // A valid remembered choice is available now, before the activity sort.
+        preferences.set(builder.agentName, forKey: "share.lastAgentName")
+        XCTAssertTrue(model.canSend)
+        await model.send()
+        XCTAssertEqual(model.sending, .failed(.unreachable))
+
+        preferences.removeObject(forKey: "share.lastAgentName")
+        release.finish()
+        await loading.value
+        XCTAssertEqual(model.listedAgents, [reviewer, builder])
+        XCTAssertEqual(model.selectedAgent, builder, "retry must stay with the attempted recipient")
+        await model.send()
+        XCTAssertEqual(model.sending, .sent(agentName: "Builder"))
+        XCTAssertEqual(chat.calls.filter {
+            if case .openConversation = $0 { return true }
+            return false
+        }, Array(repeating: .openConversation(externalRef: "main", agent: "builder", clientInstanceId: "instance-1"),
+                 count: 2))
+    }
+
     func testAnUnavailableActivityFeedKeepsTheServerOrderAndAllowsSending() async {
         let chat = FakeFleetAPI()
         chat.conversationsResults = [.failure(FleetAPIError.transport("offline"))]
