@@ -1,0 +1,368 @@
+import SwiftUI
+
+/// What has happened in the thread, oldest first, opened at its newest entry.
+///
+/// Rows are built as they come near the screen, so the height of the whole is an estimate that is
+/// corrected while the reader scrolls. Nothing here may read a change of height as a movement.
+struct ConversationTranscriptView: View {
+
+    @Environment(AppEnvironment.self) private var appEnvironment
+    @Environment(\.avatarStore) private var avatarStore
+
+    let model: ConversationModel
+    let speech: SessionSpeech
+    let roomPrincipal: String?
+    let isRoomOwner: Bool
+    /// Raised by each send, which takes a reader at the tail to the new message.
+    let scrollRequest: Int
+    @FocusState.Binding var composerFocused: Bool
+
+    @State private var followsBottom = true
+    @State private var readerIsScrolling = false
+    @State private var transcriptFrame: CGRect?
+    @State private var measuredViewportHeight: CGFloat?
+    @State private var days = TranscriptDays()
+    private static let bottomAnchor = "transcript-bottom"
+
+    var body: some View {
+        GeometryReader { viewport in
+            ScrollViewReader { proxy in
+                transcriptScroll(viewportHeight: viewport.size.height, proxy: proxy)
+                    .onChange(of: [scrollRequest, model.machine.entries.count, model.lastAppliedSeq]) { _, _ in
+                        if followsBottom { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
+                    }
+                    .onChange(of: viewport.size.height) { _, _ in
+                        if followsBottom && composerFocused {
+                            proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                        }
+                    }
+                    .onChange(of: model.searchScrollRevision) { _, revision in
+                        followsBottom = model.scrollTargetEventID == nil
+                        if let eventID = model.scrollTargetEventID {
+                            Task { @MainActor in
+                                // The target may have been inside a closed disclosure.
+                                await Task.yield()
+                                guard model.searchScrollRevision == revision else { return }
+                                // A row off-screen is not built, and nor is the anchor inside it.
+                                // Bring the row in, then go to the event.
+                                if let row = model.displayedTranscript.entryID(containing: eventID) {
+                                    proxy.scrollTo(row, anchor: .top)
+                                    try? await Task.sleep(for: .milliseconds(50))
+                                    guard model.searchScrollRevision == revision else { return }
+                                }
+                                proxy.scrollTo(TranscriptEventAnchor(eventID: eventID), anchor: .top)
+                                model.finishQuoteScroll(revision: revision)
+                            }
+                        } else {
+                            proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                        }
+                    }
+                    .onChange(of: model.displayedTranscript.entries.first?.id) { old, _ in
+                        guard !followsBottom, let old,
+                              model.displayedTranscript.entries.contains(where: { $0.id == old }) else { return }
+                        proxy.scrollTo(old, anchor: .top)
+                    }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func transcriptScroll(viewportHeight: CGFloat, proxy: ScrollViewProxy) -> some View {
+        let scroll = ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                if model.detachedHistory?.hasOlder ?? model.hasOlderHistory {
+                    Button {
+                        if model.detachedHistory != nil { model.pageDetachedHistory(older: true) }
+                        else { Task { await model.loadOlderHistory() } }
+                    } label: {
+                        if model.isLoadingOlderHistory {
+                            ProgressView()
+                        } else {
+                            Text("conversation.history.loadOlder")
+                        }
+                    }
+                    .font(.caption)
+                    .disabled(model.isLoadingOlderHistory || model.isSearching)
+                }
+                let machine = model.displayedTranscript
+                let headers = days.headers(for: machine)
+                let today = Calendar.current.startOfDay(for: Date())
+                ForEach(machine.entries) { entry in
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let day = headers[entry.id] {
+                            DayHeader(day: day, today: today)
+                        }
+                        switch entry {
+                        case .submission(let submissionId):
+                            if let record = machine.record(submissionId), !record.isEmptyReactionTurn {
+                                TranscriptEntryView(
+                                    record: record,
+                                    activity: model.room == nil ? machine.activity : record.roomActivity,
+                                    images: model.images,
+                                    sendAgain: { Task { await model.sendAgain(after: submissionId) } },
+                                    quoted: machine.quoted(for: record),
+                                    agentName: model.agent.displayName,
+                                    onOpenQuote: { model.jumpToQuote($0) },
+                                    onReply: { message in
+                                        model.startReply(to: message)
+                                        composerFocused = true
+                                    },
+                                    speech: speech.tts ? model.speechAudio : nil,
+                                    highlightedEventID: model.highlightedEventID,
+                                    quoteScrollEventID: model.quoteScrollEventID,
+                                    isRoom: model.room != nil,
+                                    roomPrincipal: roomPrincipal,
+                                    stopRoomTurn: isRoomOwner && record.actor?.kind == "agent" ? {
+                                        Task { await model.stopRoomTurn(submissionId, owner: isRoomOwner) }
+                                    } : nil,
+                                    stoppingRoomTurn: model.roomStops.contains(submissionId),
+                                    reactionRow: model.reactionsAvailable ? {
+                                        MessageReactionsView(model: model, eventID: $0, principalID: roomPrincipal)
+                                    } : nil,
+                                    addReaction: model.reactionsAvailable ? {
+                                        AddReactionButton(model: model, eventID: $0)
+                                    } : nil,
+                                    senderAvatar: senderAvatar
+                                )
+                            }
+
+                        case .systemLine(let line):
+                            systemLineView(line)
+
+                        case .recoveredAnswer(let reply):
+                            AgentReplyView(
+                                reply: reply,
+                                agentName: model.agent.displayName,
+                                roomPrincipal: roomPrincipal,
+                                images: model.images,
+                                speech: speech.tts ? model.speechAudio : nil,
+                                avatar: senderAvatar(reply.actor, true),
+                                reactions: model.reactionsAvailable
+                                    ? MessageReactionsView(model: model, eventID: reply.id, principalID: roomPrincipal)
+                                    : nil,
+                                addReaction: model.reactionsAvailable
+                                    ? AddReactionButton(model: model, eventID: reply.id)
+                                    : nil,
+                                onReply: { message in
+                                    model.startReply(to: message)
+                                    composerFocused = true
+                                }
+                            )
+                            .modifier(TranscriptEventTarget(eventID: reply.id, highlighted: model.highlightedEventID))
+                        }
+                    }
+                }
+                if model.detachedHistory?.hasNewer == true {
+                    Button("Load newer messages") { model.pageDetachedHistory(older: false) }
+                        .font(.caption)
+                        .disabled(model.isSearching)
+                }
+                Color.clear.frame(height: 1)
+                    .accessibilityHidden(true)
+                    .id(Self.bottomAnchor)
+            }
+            .padding()
+            // Observe the whole content, not a marker in it that may be off-screen. Resizing
+            // the composer or appending a reply is not a gesture away from the live tail.
+            .onGeometryChange(for: CGRect.self) { geometry in
+                geometry.frame(in: .named(LinkPreviewViewport.space))
+            } action: { new in
+                guard model.canFollowLive else { return }
+                let old = transcriptFrame ?? new
+                let resized = measuredViewportHeight != viewportHeight
+                transcriptFrame = new
+                measuredViewportHeight = viewportHeight
+                let movedIntoHistory: Bool
+                if #available(iOS 18, *) {
+                    movedIntoHistory = readerIsScrolling && Self.movedIntoHistory(from: old, to: new)
+                } else {
+                    movedIntoHistory = !resized && abs(new.height - old.height) < 1
+                        && new.minY > old.minY + 1
+                }
+                if new.maxY <= viewportHeight + 16 {
+                    followsBottom = true
+                } else if movedIntoHistory {
+                    followsBottom = false
+                } else if followsBottom, abs(new.height - old.height) >= 1 || resized {
+                    // The reply (or resized viewport) is now laid out. A change to the
+                    // transcript model can precede layout, when the tail is still too high.
+                    proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                }
+                if #unavailable(iOS 18) {
+                    if !resized && !followsBottom && new.minY >= -60 && old.minY < -60 {
+                        Task { await model.loadOlderHistory() }
+                    }
+                }
+            }
+        }
+        .coordinateSpace(name: LinkPreviewViewport.space)
+        .environment(\.linkPreviewViewport, appEnvironment.linkPreviews.map {
+            LinkPreviewViewport(cache: $0, height: viewportHeight)
+        })
+        .scrollDismissesKeyboard(.interactively)
+        // Covers the area below short content, so an early thread with two messages in it
+        // dismisses on a tap in the empty space the same way a full one does.
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
+        .accessibilityIdentifier(AccessibilityIdentifier.conversationTranscript.identifier)
+        .accessibilityLabel(AccessibilityIdentifier.conversationTranscript.localizedLabel)
+        if #available(iOS 18, *) {
+            scroll
+                // A prepend is a size change, not a request to reapply the initial anchor.
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .onScrollPhaseChange { oldPhase, phase, context in
+                    readerIsScrolling = phase == .interacting || phase == .decelerating
+                    // Do not fight momentum by restoring an anchor while the drag is settling.
+                    if phase == .idle, oldPhase == .interacting || oldPhase == .decelerating,
+                       !followsBottom, model.detachedHistory == nil, model.highlightedEventID == nil,
+                       context.geometry.visibleRect.minY <= 60 {
+                        Task { await model.loadOlderHistory() }
+                    }
+                }
+        } else {
+            scroll.defaultScrollAnchor(.bottom)
+        }
+    }
+
+    /// Whether a scrolling reader left the tail, given the content's frame before and after.
+    ///
+    /// A reply that arrives also pushes the tail down, but it leaves the top where it was.
+    static func movedIntoHistory(from old: CGRect, to new: CGRect) -> Bool {
+        new.maxY > old.maxY + 1 && abs(new.minY - old.minY) > 1
+    }
+
+    private func senderAvatar(_ actor: ConversationActor?, _ isAgent: Bool) -> AvatarView {
+        if let room = model.room, let actor {
+            let kind = actor.kind == "agent" ? "agent" : "user"
+            let participant = room.participants?.first { $0.kind == kind && $0.id == actor.id }
+            return AvatarView(name: actor.name, locator: AvatarLocator(
+                id: actor.id, kind: kind, version: participant?.avatarVersion, roomID: room.id
+            ), size: 22)
+        }
+        if isAgent {
+            return AvatarView(name: model.agent.displayName, locator: AvatarLocator(
+                id: model.agent.id, kind: "agent", version: model.agent.avatarVersion
+            ), size: 22)
+        }
+        let profile = avatarStore?.currentProfile
+        return AvatarView(name: profile?.displayName ?? String(localized: "You"), locator: AvatarLocator(
+            id: profile?.userId ?? roomPrincipal ?? "", kind: "user", version: profile?.avatarVersion
+        ), size: 22)
+    }
+
+    @ViewBuilder
+    private func systemLineView(_ line: SystemLine) -> some View {
+        if line.kind == .nothingToStop {
+            // This app's own words for an acknowledgement that carries none: a stop was asked
+            // for, and there was nothing running to stop.
+            HStack(spacing: 8) {
+                Image(systemName: "stop.circle")
+                    .imageScale(.small)
+                Text("conversation.stop.nothing")
+                    .font(.footnote)
+            }
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(AccessibilityIdentifier.conversationStopNotice.identifier)
+        } else {
+            notedLine(line)
+        }
+    }
+
+    private func notedLine(_ line: SystemLine) -> some View {
+        let isGap = line.kind == .replayGap
+        return HStack(spacing: 8) {
+            Image(systemName: isGap ? "clock.arrow.circlepath" : "info.circle")
+                .imageScale(.small)
+            // The gap separator is this app's own copy; a notice carries text the server wrote,
+            // which is rendered verbatim rather than looked up as a localization key.
+            if isGap {
+                Text("conversation.gap")
+                    .font(.footnote)
+            } else {
+                Text(verbatim: line.text)
+                    .font(.footnote)
+            }
+        }
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier(
+            isGap
+                ? AccessibilityIdentifier.conversationReplayGap.identifier
+                : AccessibilityIdentifier.conversationSystemLine.identifier
+        )
+        .accessibilityLabel(
+            isGap
+                ? AccessibilityIdentifier.conversationReplayGap.localizedLabel
+                : AccessibilityIdentifier.conversationSystemLine.localizedLabel
+        )
+    }
+}
+
+/// Where a new day begins in the thread: the first message of each day, by the row it is on.
+///
+/// Only a message's own time counts, and only where it is known: a row with no time (a
+/// message this phone has just sent, a notice) belongs to the day of the row before it.
+///
+/// Kept between redraws. A running turn redraws the thread far more often than it adds a message.
+final class TranscriptDays {
+    private struct Row: Equatable {
+        let id: String
+        let sentAt: Date
+    }
+
+    private var rows: [Row] = []
+    private var calendar: Calendar?
+    private var headers: [String: Date] = [:]
+
+    func headers(for transcript: TurnStateMachine, calendar: Calendar = .current) -> [String: Date] {
+        let rows = transcript.entries.compactMap { entry -> Row? in
+            guard case .submission(let submissionId) = entry,
+                  let sentAt = transcript.record(submissionId)?.sentAt else { return nil }
+            return Row(id: entry.id, sentAt: sentAt)
+        }
+        guard rows != self.rows || calendar != self.calendar else { return headers }
+        self.rows = rows
+        self.calendar = calendar
+        headers = [:]
+        var current: DateComponents?
+        for row in rows {
+            let day = calendar.dateComponents([.year, .month, .day], from: row.sentAt)
+            if day != current {
+                current = day
+                headers[row.id] = row.sentAt
+            }
+        }
+        return headers
+    }
+}
+
+struct DayHeader: View {
+    let day: Date
+    /// The start of today. An input so that the title is written again when the day turns over.
+    let today: Date
+
+    var body: some View {
+        Text(Self.title(for: day, relativeTo: today))
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.top, 4)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier(AccessibilityIdentifier.conversationDay.identifier)
+    }
+
+    /// Today, Yesterday, or the date, as the system writes them in the person's own language.
+    static func title(for day: Date, relativeTo now: Date, calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        // "Today" and "Yesterday" for those two days; the date for every other.
+        formatter.doesRelativeDateFormatting = calendar.isDate(day, inSameDayAs: now)
+            || calendar.isDate(day, inSameDayAs: calendar.date(byAdding: .day, value: -1, to: now) ?? now)
+        return formatter.string(from: day)
+    }
+}

@@ -44,11 +44,42 @@ enum ReplyMarkdown {
         case table(Table)
     }
 
+    /// A text read once: its blocks, and the characters of `render` for copying.
+    final class Parsed: Sendable {
+        let blocks: [Block]
+        let plain: String
+
+        init(_ text: String) {
+            blocks = ReplyMarkdown.blocks(of: text)
+            plain = String(ReplyMarkdown.render(blocks).characters)
+        }
+    }
+
+    private static let cache: NSCache<NSString, Parsed> = {
+        let cache = NSCache<NSString, Parsed>()
+        cache.countLimit = 256
+        return cache
+    }()
+
+    /// The parsed text, from memory when it was read before. A row is drawn far more often than
+    /// its words change.
+    static func parsed(_ text: String) -> Parsed {
+        let key = text as NSString
+        if let known = cache.object(forKey: key) { return known }
+        let parsed = Parsed(text)
+        cache.setObject(parsed, forKey: key)
+        return parsed
+    }
+
     /// The reply as one attributed string: what is spoken, what a copy takes, and what a single
     /// `Text` would show. A table is written a row to a line here, its cells set apart by bars.
     static func render(_ text: String) -> AttributedString {
+        render(blocks(of: text))
+    }
+
+    private static func render(_ blocks: [Block]) -> AttributedString {
         var result = AttributedString()
-        for (index, block) in blocks(of: text).enumerated() {
+        for (index, block) in blocks.enumerated() {
             if index > 0 {
                 // Blocks were lines; the break between them is kept.
                 result.append(AttributedString("\n"))

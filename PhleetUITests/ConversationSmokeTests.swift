@@ -489,9 +489,14 @@ final class ConversationSmokeTests: XCTestCase {
         let live = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS %@", "Scripted reply.")
         ).firstMatch
-        XCTAssertTrue(live.waitForExistence(timeout: 30), "wait for the live reply before checking scroll position")
+        // The reply lands below the screen, where a lazy stack builds nothing, so there is no element
+        // to wait for. What can be seen is that the reader is not taken to it.
+        let pulled = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND hittable == true"), object: live
+        )
+        pulled.isInverted = true
+        wait(for: [pulled], timeout: 5)
         XCTAssertTrue(boundary.isHittable, "the live turn must not pull the reader to the bottom")
-        XCTAssertFalse(live.isHittable)
         for _ in 0..<6 where !live.isHittable { transcript.swipeUp() }
         XCTAssertTrue(live.isHittable, "the live reply was appended to the tail")
     }
