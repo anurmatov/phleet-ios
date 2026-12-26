@@ -69,25 +69,50 @@ final class TranscriptLayoutTests: XCTestCase {
         XCTAssertFalse(machine.containsSearchEvent("elsewhere"))
     }
 
-    // MARK: - Leaving the tail
+    // MARK: - Following the tail
 
-    private func left(_ old: (top: CGFloat, height: CGFloat), _ new: (top: CGFloat, height: CGFloat)) -> Bool {
-        ConversationTranscriptView.movedIntoHistory(
+    private typealias Frame = (top: CGFloat, height: CGFloat)
+
+    /// A 600 point viewport with its tail in view, and a reader dragging 20 points into history. A
+    /// row built on the way is as tall as its estimate, taller, or shorter.
+    private let atTail: Frame = (-1000, 1600)
+    private let drags: [Frame] = [(-980, 1600), (-1060, 1680), (-920, 1540)]
+
+    private func change(
+        _ old: Frame, _ new: Frame, resized: Bool = false, asked: Bool = false, scrolling: Bool?
+    ) -> ConversationTranscriptView.TailChange? {
+        ConversationTranscriptView.tailChange(
             from: CGRect(x: 0, y: old.top, width: 300, height: old.height),
-            to: CGRect(x: 0, y: new.top, width: 300, height: new.height)
+            to: CGRect(x: 0, y: new.top, width: 300, height: new.height),
+            viewportHeight: 600, resized: resized, askedForTail: asked, readerIsScrolling: scrolling
         )
     }
 
-    func testDraggingTowardHistoryLeavesTheTail() {
-        XCTAssertTrue(left((-1000, 1600), (-980, 1600)))
-        // A row built on the way is taller, or shorter, than its estimate.
-        XCTAssertTrue(left((-1000, 1600), (-1060, 1680)))
-        XCTAssertTrue(left((-1000, 1600), (-920, 1540)))
+    func testADragIntoHistoryLeavesTheTailWhateverTheHeightDoes() {
+        for drag in drags {
+            XCTAssertEqual(change(atTail, drag, scrolling: nil), .left, "iOS 17, \(drag)")
+            XCTAssertEqual(change(atTail, drag, scrolling: true), .left, "iOS 18, \(drag)")
+        }
     }
 
-    func testAReplyThatArrivesAndADragTowardTheTailDoNot() {
-        XCTAssertFalse(left((-1000, 1600), (-1000, 1760)))
-        XCTAssertFalse(left((-1000, 1600), (-1020, 1600)))
-        XCTAssertFalse(left((-1000, 1600), (-1000, 1600)))
+    func testAReplyThatArrivesIsFollowed() {
+        for scrolling in [nil, false, true] as [Bool?] {
+            XCTAssertEqual(change(atTail, (-1000, 1760), scrolling: scrolling), .fellBehind)
+        }
+        // The scroll to a long reply lands short: the row was built on the way and is far taller.
+        XCTAssertEqual(change(atTail, (-1150, 3100), asked: true, scrolling: nil), .fellBehind)
+        XCTAssertEqual(change(atTail, (-1150, 3100), asked: true, scrolling: false), .fellBehind)
+    }
+
+    func testAResizedViewportIsNotADrag() {
+        for drag in drags {
+            XCTAssertEqual(change(atTail, drag, resized: true, scrolling: nil), .fellBehind, "\(drag)")
+        }
+    }
+
+    func testTheTailIsReachedOnlyWhenItIsOnScreen() {
+        XCTAssertEqual(change((-900, 1600), (-990, 1600), scrolling: nil), .reached)
+        XCTAssertNil(change((-500, 1600), (-590, 1600), scrolling: nil))
+        XCTAssertNil(change((-500, 1600), (-590, 1600), scrolling: true))
     }
 }

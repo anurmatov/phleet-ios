@@ -21,6 +21,8 @@ struct ConversationTranscriptView: View {
     @State private var readerIsScrolling = false
     @State private var transcriptFrame: CGRect?
     @State private var measuredViewportHeight: CGFloat?
+    /// This view asked for the tail, and the next change of the frame may be that.
+    @State private var askedForTail = false
     @State private var days = TranscriptDays()
     private static let bottomAnchor = "transcript-bottom"
 
@@ -29,11 +31,11 @@ struct ConversationTranscriptView: View {
             ScrollViewReader { proxy in
                 transcriptScroll(viewportHeight: viewport.size.height, proxy: proxy)
                     .onChange(of: [scrollRequest, model.machine.entries.count, model.lastAppliedSeq]) { _, _ in
-                        if followsBottom { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
+                        if followsBottom { showTail(proxy) }
                     }
                     .onChange(of: viewport.size.height) { _, _ in
                         if followsBottom && composerFocused {
-                            proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                            showTail(proxy)
                         }
                     }
                     .onChange(of: model.searchScrollRevision) { _, revision in
@@ -54,7 +56,7 @@ struct ConversationTranscriptView: View {
                                 model.finishQuoteScroll(revision: revision)
                             }
                         } else {
-                            proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                            showTail(proxy)
                         }
                     }
                     .onChange(of: model.displayedTranscript.entries.first?.id) { old, _ in
@@ -172,21 +174,22 @@ struct ConversationTranscriptView: View {
                 let resized = measuredViewportHeight != viewportHeight
                 transcriptFrame = new
                 measuredViewportHeight = viewportHeight
-                let movedIntoHistory: Bool
-                if #available(iOS 18, *) {
-                    movedIntoHistory = readerIsScrolling && Self.movedIntoHistory(from: old, to: new)
-                } else {
-                    movedIntoHistory = !resized && abs(new.height - old.height) < 1
-                        && new.minY > old.minY + 1
-                }
-                if new.maxY <= viewportHeight + 16 {
+                let asked = askedForTail
+                askedForTail = false
+                let scrolling: Bool?
+                if #available(iOS 18, *) { scrolling = readerIsScrolling } else { scrolling = nil }
+                switch Self.tailChange(from: old, to: new, viewportHeight: viewportHeight,
+                                       resized: resized, askedForTail: asked, readerIsScrolling: scrolling) {
+                case .reached:
                     followsBottom = true
-                } else if movedIntoHistory {
+                case .left:
                     followsBottom = false
-                } else if followsBottom, abs(new.height - old.height) >= 1 || resized {
+                case .fellBehind where followsBottom:
                     // The reply (or resized viewport) is now laid out. A change to the
                     // transcript model can precede layout, when the tail is still too high.
-                    proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                    showTail(proxy)
+                case .fellBehind, nil:
+                    break
                 }
                 if #unavailable(iOS 18) {
                     if !resized && !followsBottom && new.minY >= -60 && old.minY < -60 {
@@ -224,11 +227,29 @@ struct ConversationTranscriptView: View {
         }
     }
 
-    /// Whether a scrolling reader left the tail, given the content's frame before and after.
+    private func showTail(_ proxy: ScrollViewProxy) {
+        askedForTail = true
+        proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+    }
+
+    enum TailChange {
+        case reached, left, fellBehind
+    }
+
+    /// What a change of the content's frame says about the tail.
     ///
-    /// A reply that arrives also pushes the tail down, but it leaves the top where it was.
-    static func movedIntoHistory(from old: CGRect, to new: CGRect) -> Bool {
-        new.maxY > old.maxY + 1 && abs(new.minY - old.minY) > 1
+    /// A drag may change the height as well, since rows are measured as they are built. A reply
+    /// that arrives also pushes the tail down, but it leaves the top where it was.
+    ///
+    /// `readerIsScrolling` is `nil` before iOS 18, which does not say. A movement is then the
+    /// reader's unless the viewport was resized or this view had asked for the tail, which lands
+    /// short when the last row turns out taller than its estimate.
+    static func tailChange(from old: CGRect, to new: CGRect, viewportHeight: CGFloat, resized: Bool,
+                           askedForTail: Bool, readerIsScrolling: Bool?) -> TailChange? {
+        if new.maxY <= viewportHeight + 16 { return .reached }
+        if readerIsScrolling ?? !(resized || askedForTail),
+           new.maxY > old.maxY + 1, abs(new.minY - old.minY) > 1 { return .left }
+        return resized || abs(new.height - old.height) >= 1 ? .fellBehind : nil
     }
 
     private func senderAvatar(_ actor: ConversationActor?, _ isAgent: Bool) -> AvatarView {
