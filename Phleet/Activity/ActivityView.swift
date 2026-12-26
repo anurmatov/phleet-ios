@@ -6,37 +6,121 @@ struct ActivityView: View {
     @State var model: ActivityModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var query = ActivityQuery()
+    @AppStorage("activity.viewMode") private var mode: ActivityMode = .cards
 
     private struct Visit: Equatable {
         let active: Bool
         let query: ActivityQuery
+        let mode: ActivityMode
     }
 
     var body: some View {
-        List {
-            Section {
-                ScrollView(.horizontal) {
-                    HStack {
-                        ForEach(ActivityFilter.allCases, id: \.self) { filter in
-                            Button {
-                                query.filter = filter
-                            } label: {
-                                Text(filter.copyKey)
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(query.filter == filter ? Color.accentColor : Color.secondary)
-                            .accessibilityAddTraits(query.filter == filter ? .isSelected : [])
+        VStack(spacing: 0) {
+            header
+            Divider()
+            if mode == .cards {
+                cards
+            } else {
+                LiveActivityView(model: model, fleet: fleet, runs: runs)
+                    .id(query)
+            }
+        }
+        .navigationTitle(Text("activity.title"))
+        .task(id: Visit(active: scenePhase == .active, query: query, mode: mode)) {
+            if scenePhase == .active { await model.follow(query, mode: mode) }
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            workingNow
+            Picker("Activity view", selection: $mode) {
+                Text("Cards").tag(ActivityMode.cards)
+                Text("Live stream").tag(ActivityMode.stream)
+            }
+            .pickerStyle(.segmented)
+            ScrollView(.horizontal) {
+                HStack {
+                    ForEach(ActivityFilter.allCases, id: \.self) { filter in
+                        Button {
+                            query.filter = filter
+                        } label: {
+                            Text(filter.copyKey)
                         }
-                    }
-                }
-                Picker("activity.agent", selection: $query.agent) {
-                    Text("activity.allAgents").tag(nil as String?)
-                    ForEach(fleet.agents) { agent in
-                        Text(verbatim: agent.title).tag(Optional(agent.agentName))
+                        .buttonStyle(.bordered)
+                        .tint(query.filter == filter ? Color.accentColor : Color.secondary)
+                        .accessibilityAddTraits(query.filter == filter ? .isSelected : [])
                     }
                 }
             }
+            Picker("activity.agent", selection: $query.agent) {
+                Text("activity.allAgents").tag(nil as String?)
+                ForEach(fleet.agents) { agent in
+                    Text(verbatim: agent.title).tag(Optional(agent.agentName))
+                }
+                if let selected = query.agent, !fleet.agents.contains(where: { $0.agentName == selected }) {
+                    Text(verbatim: selected).tag(Optional(selected))
+                }
+            }
+            .accessibilityIdentifier("activity.agentFilter")
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.background)
+    }
 
+    @ViewBuilder
+    private var workingNow: some View {
+        let working = WorkingAgent.list(cards: Array(model.state.cards.values), agents: fleet.agents)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Working now").font(.headline)
+            if working.isEmpty {
+                Text("No agents working").font(.caption).foregroundStyle(.secondary)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(working) { agent in
+                            let selected = query.agent?.lowercased() == agent.id.lowercased()
+                            Button {
+                                query.agent = selected ? nil : agent.id
+                            } label: {
+                                HStack(spacing: 6) {
+                                    AvatarView(name: agent.name, locator: AvatarLocator(
+                                        id: agent.id, kind: "agent", version: agent.avatarVersion
+                                    ), size: 24)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "circle.fill")
+                                                .foregroundStyle(.green)
+                                                .font(.system(size: 7))
+                                                .symbolEffect(.pulse)
+                                                .accessibilityHidden(true)
+                                            Text(verbatim: agent.name).font(.caption.weight(.semibold))
+                                            if let since = agent.since {
+                                                Text(since, style: .timer).monospacedDigit()
+                                            }
+                                        }
+                                        .font(.caption)
+                                        Text(verbatim: agent.doing ?? String(localized: "Working"))
+                                            .font(.caption2)
+                                            .lineLimit(1)
+                                    }
+                                    .frame(maxWidth: 165, alignment: .leading)
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(selected ? Color.accentColor : Color.secondary)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityIdentifier("activity.working." + agent.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var cards: some View {
+        List {
             if model.failed {
                 Text(model.state.cards.isEmpty ? "activity.unavailable" : "activity.reconnecting")
                     .font(.footnote)
@@ -61,10 +145,6 @@ struct ActivityView: View {
                 }
             }
         }
-        .navigationTitle(Text("activity.title"))
-        .task(id: Visit(active: scenePhase == .active, query: query)) {
-            if scenePhase == .active { await model.follow(query) }
-        }
     }
 
     private func card(_ item: ActivityItem) -> some View {
@@ -80,6 +160,7 @@ struct ActivityView: View {
                 }
             }
         }
+        .accessibilityIdentifier("activity.card.\(item.id)")
     }
 
     private func expansion(_ id: Int64) -> Binding<Bool> {

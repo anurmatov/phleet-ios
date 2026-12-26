@@ -66,14 +66,28 @@ struct ActivityStepsPage: Decodable {
     let nextAfter: Int?
 }
 
-struct ActivityFrame: Decodable {
-    let type: String
-    let item: ActivityItem?
+enum ActivityFrame: Equatable, Sendable {
+    case item(ActivityItem)
+    case step(ActivityStreamEntry)
 
-    static func decode(_ data: Data) -> ActivityItem? {
-        guard let frame = try? JSONDecoder().decode(Self.self, from: data), frame.type == "item" else { return nil }
-        return frame.item
+    private struct Envelope: Decodable {
+        let type: String
+        let item: ActivityItem?
+        let step: ActivityStreamEntry?
     }
+
+    static func decode(_ data: Data) -> ActivityFrame? {
+        guard let frame = try? JSONDecoder().decode(Envelope.self, from: data) else { return nil }
+        switch frame.type {
+        case "item": return frame.item.map(ActivityFrame.item)
+        case "step": return frame.step.map(ActivityFrame.step)
+        default: return nil
+        }
+    }
+}
+
+enum ActivityMode: String {
+    case cards, stream
 }
 
 enum ActivityFilter: String, CaseIterable {
@@ -85,16 +99,20 @@ struct ActivityQuery: Equatable, Hashable {
     var agent: String?
 
     func matches(_ item: ActivityItem) -> Bool {
+        matches(agent: item.agent, origin: item.origin, status: item.status)
+    }
+
+    func matches(agent name: String?, origin: String, status: String) -> Bool {
         if let agent {
-            guard item.agent == agent.lowercased() else { return false }
-        } else if item.status == "idle" { return false }
+            guard name?.lowercased() == agent.lowercased() else { return false }
+        } else if status == "idle" { return false }
 
         switch filter {
         case .all: return true
-        case .active: return item.isActive
-        case .workflows: return item.origin == "workflow"
-        case .relays: return item.origin == "relay"
-        case .errors: return item.status == "failed" || item.status == "unknown"
+        case .active: return status == "running" || status == "waiting"
+        case .workflows: return origin == "workflow"
+        case .relays: return origin == "relay"
+        case .errors: return status == "failed" || status == "unknown"
         }
     }
 }

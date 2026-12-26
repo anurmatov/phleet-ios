@@ -92,6 +92,7 @@ final class AppEnvironment {
 
     /// Chat doubles, when a test or the scripted backend supplies them. Otherwise the real ones
     /// are built at sign-in, for the address and service token the credential names.
+    private let scriptedActivity: Bool
     private let injectedChatAPI: FleetAPIClient?
     private let injectedChatStream: ConversationStream?
 
@@ -127,6 +128,7 @@ final class AppEnvironment {
             ?? SharedCredentialStore.keychain()
         self.legacyCredentialStore = legacyCredentialStore ?? double?.legacyCredentialStore
             ?? KeychainLegacyCredentialStore()
+        self.scriptedActivity = double != nil && launchArguments.contains(LaunchArguments.scriptedActivity)
         self.injectedChatAPI = api ?? double?.api
         self.injectedChatStream = stream ?? double?.stream
 
@@ -502,9 +504,9 @@ final class AppEnvironment {
 
     // MARK: - Logs
 
-    /// A log model for one agent's log screen, or `nil` when signed out.
-    func makeActivityClient() -> ActivityClient? {
+    func makeActivityClient() -> ActivityReading? {
         guard let connection = credential?.connection, let tokens = activeTokens else { return nil }
+        if scriptedActivity { return ScriptedActivityReader() }
         return ActivityClient(tokens: tokens, connection: connection, session: ControlTransport.makeSession())
     }
 
