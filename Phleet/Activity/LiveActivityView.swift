@@ -8,6 +8,8 @@ struct LiveActivityView: View {
     @State private var followsLatest = true
     @State private var dragging = false
     @State private var nearBottom = true
+    @State private var contentFrame: CGRect?
+    @State private var decelerating = false
     private static let bottom = "activity-stream-bottom"
     private static let viewport = "activity-stream-viewport"
 
@@ -15,7 +17,7 @@ struct LiveActivityView: View {
         let entries = model.stream.chronological
         ScrollViewReader { scroll in
             GeometryReader { viewport in
-                ScrollView {
+                let content = ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         if model.failed {
                             Text(entries.isEmpty ? "activity.unavailable" : "activity.reconnecting")
@@ -34,14 +36,23 @@ struct LiveActivityView: View {
                                 .id(entry.id)
                         }
                         Color.clear.frame(height: 1).id(Self.bottom)
-                            .onGeometryChange(for: Bool.self) {
-                                $0.frame(in: .named(Self.viewport)).maxY <= viewport.size.height + 72
-                            } action: { atEnd in
-                                nearBottom = atEnd
-                                if dragging || atEnd { followsLatest = atEnd }
-                            }
                     }
                     .padding()
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named(Self.viewport))
+                    } action: { frame in
+                        let previous = contentFrame
+                        contentFrame = frame
+                        nearBottom = frame.maxY <= viewport.size.height + 72
+                        if nearBottom {
+                            followsLatest = true
+                        } else if let previous, abs(frame.height - previous.height) < 1,
+                                  frame.minY > previous.minY {
+                            // An offset change, not a new or resized row. This also sees
+                            // momentum after the finger lifts on iOS 17.
+                            followsLatest = false
+                        }
+                    }
                 }
                 .coordinateSpace(name: Self.viewport)
                 .simultaneousGesture(
@@ -49,8 +60,9 @@ struct LiveActivityView: View {
                         .onChanged { _ in dragging = true; followsLatest = nearBottom }
                         .onEnded { _ in dragging = false; followsLatest = nearBottom }
                 )
+                trackMomentum(content)
                 .onChange(of: entries.last?.id, initial: true) { _, _ in
-                    if followsLatest, !dragging { scroll.scrollTo(Self.bottom, anchor: .bottom) }
+                    if followsLatest, !dragging, !decelerating { scroll.scrollTo(Self.bottom, anchor: .bottom) }
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if !followsLatest {
@@ -66,6 +78,17 @@ struct LiveActivityView: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func trackMomentum<Content: View>(_ content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollPhaseChange { _, phase, _ in
+                decelerating = phase == .decelerating
+            }
+        } else {
+            content
         }
     }
 

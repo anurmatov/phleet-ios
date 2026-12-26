@@ -34,6 +34,16 @@ struct ActivityStreamEntry: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+extension ActivityStreamEntry {
+    init(step: ActivityStep, card: ActivityItem) {
+        self.init(
+            itemId: card.id, seq: step.seq, kind: step.kind, text: step.text, truncated: step.truncated,
+            at: step.at, agent: card.agent, itemKind: card.kind, origin: card.origin, status: card.status,
+            title: card.title, namespace: card.namespace, workflowId: card.workflowId, runId: card.runId
+        )
+    }
+}
+
 struct ActivityStreamPage: Decodable {
     let entries: [ActivityStreamEntry]
     let nextBefore: String?

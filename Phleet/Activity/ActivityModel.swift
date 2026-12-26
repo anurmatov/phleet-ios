@@ -54,7 +54,9 @@ final class ActivityModel {
                     if bufferedStreamFrames != nil {
                         bufferedStreamFrames?.append(frame)
                     } else if mode == .stream {
-                        applyStreamFrame(frame)
+                        if let id = applyStreamFrame(frame) {
+                            try await backfillStreamItem(id, visit: visit, epoch: readEpoch)
+                        }
                     } else if case .item(let card) = frame {
                         state.apply(card)
                         updateOpenRuns(with: card)
@@ -150,14 +152,32 @@ final class ActivityModel {
         return snapshot
     }
 
-    private func applyStreamFrame(_ frame: ActivityFrame) {
+    /// An Errors card can arrive without a corresponding step (for example, a lease timeout).
+    private func applyStreamFrame(_ frame: ActivityFrame) -> Int64? {
         switch frame {
         case .item(let card):
-            guard card.rev > (state.cards[card.id]?.rev ?? -1) else { return }
+            let previous = state.cards[card.id]
+            guard card.rev > (previous?.rev ?? -1) else { return nil }
             state.apply(card)
             stream.apply(card)
+            if stream.query.filter == .errors, stream.query.matches(card),
+               previous.map({ stream.query.matches($0) }) != true {
+                return card.id
+            }
         case .step(let step):
             stream.apply(step, card: state.cards[step.itemId])
+        }
+        return nil
+    }
+
+    private func backfillStreamItem(_ id: Int64, visit: Int, epoch: Int) async throws {
+        guard current(visit), epoch == readEpoch,
+              let item = state.cards[id], stream.query.matches(item) else { return }
+        let detail = try await readDetail(id, prior: nil)
+        guard current(visit), epoch == readEpoch,
+              let latest = state.cards[id], stream.query.matches(latest) else { return }
+        for step in detail.steps {
+            stream.apply(ActivityStreamEntry(step: step, card: latest), card: latest)
         }
     }
 
@@ -168,18 +188,23 @@ final class ActivityModel {
         let query = stream.query
         loadingMore = true
         bufferedStreamFrames = []
-        defer {
-            if visit == generation, epoch == readEpoch {
-                let frames = bufferedStreamFrames ?? []
-                bufferedStreamFrames = nil
-                for frame in frames { applyStreamFrame(frame) }
-                loadingMore = false
-            }
-        }
         do {
             let page = try await client.stream(query, before: before)
-            guard current(visit), epoch == readEpoch, !refreshing else { return }
-            stream.append(page, cards: state.cards)
+            if current(visit), epoch == readEpoch, !refreshing {
+                stream.append(page, cards: state.cards)
+            }
+        } catch ActivityAccessError.notOwner {
+            if current(visit), epoch == readEpoch { clearRestrictedFeed() }
+        } catch {
+            if current(visit), epoch == readEpoch { failed = true }
+        }
+        guard visit == generation, epoch == readEpoch else { return }
+        let frames = bufferedStreamFrames ?? []
+        bufferedStreamFrames = nil
+        loadingMore = false
+        let backfills = Set(frames.compactMap { applyStreamFrame($0) })
+        do {
+            for id in backfills { try await backfillStreamItem(id, visit: visit, epoch: epoch) }
         } catch ActivityAccessError.notOwner {
             if current(visit), epoch == readEpoch { clearRestrictedFeed() }
         } catch {

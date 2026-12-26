@@ -212,6 +212,42 @@ final class ActivityFeedTests: XCTestCase {
     }
 
     @MainActor
+    func testErrorsBackfillsAStoredToolWhenOnlyAnUnknownItemFrameArrives() async throws {
+        for bufferDuringSnapshot in [false, true] {
+            let reader = ReconnectingActivityReader()
+            let running = try item(7, rev: 1, status: "running")
+            let unknown = try item(7, rev: 2, status: "unknown")
+            let stored = ActivityStep(seq: 0, kind: "tool", text: "Read", truncated: false, at: running.startedAt)
+            reader.readPage = { _, _ in ActivityPage(items: [running], nextBefore: nil) }
+            reader.readStream = { [unowned reader] query, before in
+                XCTAssertEqual(query.filter, .errors)
+                XCTAssertNil(before)
+                if bufferDuringSnapshot { reader.emit(.item(unknown)) }
+                return ActivityStreamPage(entries: [], nextBefore: nil)
+            }
+            reader.readSteps = { id, after in
+                XCTAssertEqual(id, unknown.id)
+                XCTAssertEqual(after, -1)
+                return ActivityStepsPage(item: unknown, steps: [stored], turns: [], nextAfter: nil)
+            }
+
+            let model = ActivityModel(client: reader)
+            let follow = Task { await model.follow(ActivityQuery(filter: .errors), mode: .stream) }
+            defer { follow.cancel(); reader.disconnect() }
+            guard await reached({ !model.refreshing }) else { return XCTFail("Errors stream did not open") }
+            if !bufferDuringSnapshot {
+                XCTAssertTrue(model.stream.chronological.isEmpty)
+                reader.emit(.item(unknown)) // No step frame: the tool was stored while running.
+            }
+            let expected = ActivityStreamEntry(step: stored, card: unknown)
+            guard await reached({ model.stream.chronological == [expected] }) else {
+                return XCTFail("Stored tool was not backfilled")
+            }
+            XCTAssertNil(model.stream.nextBefore, "backfill must not change the stream cursor")
+        }
+    }
+
+    @MainActor
     func testStreamRESTPreservesTheOpaqueCursorAndOwnerHeaders() async throws {
         let origin = try XCTUnwrap(URL(string: "https://activity.example.invalid"))
         let config = URLSessionConfiguration.ephemeral
