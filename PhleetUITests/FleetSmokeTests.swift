@@ -17,10 +17,11 @@ final class FleetSmokeTests: XCTestCase {
         // The fleet: what is waiting comes first, then provider quotas, and the agent that is down is named.
         let gate = element(in: app, .fleetGate)
         XCTAssertTrue(gate.waitForExistence(timeout: 30), "the waiting gate never appeared")
-        XCTAssertTrue(
-            element(in: app, .fleetQuota).waitForExistence(timeout: 10),
-            "provider quota is not listed"
-        )
+        let quota = element(in: app, .fleetQuota)
+        XCTAssertTrue(quota.waitForExistence(timeout: 10), "provider quota is not listed")
+        XCTAssertTrue(quota.label.contains("Claude (pro). OK"))
+        XCTAssertTrue(quota.label.contains("5-hour, 71% left, Refreshes in"))
+        XCTAssertTrue(quota.label.contains("Weekly, 92% left, Refreshes in"))
         XCTAssertTrue(
             element(in: app, .fleetAgent).exists,
             "no agent is listed"

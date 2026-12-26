@@ -193,6 +193,18 @@ final class ProviderQuotaTests: XCTestCase {
         XCTAssertEqual(ProviderQuotaFormat.shortSpan(seconds: 2 * 86_400 + 4 * 3_600), "2d 4h")
     }
 
+    func testCompactRingCaptionIncludesTheWindowAndShortReset() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let rolling = ProviderQuotaWindow(
+            kind: "five_hour",
+            resetsAt: now.addingTimeInterval(4 * 3_600 + 51 * 60)
+        )
+        XCTAssertEqual(rolling.compactCaption(now: now), "5h · 4h51m")
+        XCTAssertEqual(ProviderQuotaWindow(kind: "seven_day").compactCaption(now: now), "7d")
+        XCTAssertEqual(ProviderQuotaWindow(kind: "primary", resetsAt: now).compactCaption(now: now),
+                       "Primary · Reset time passed")
+    }
+
     func testResetCountdownAndSnapshotAge() {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
 
