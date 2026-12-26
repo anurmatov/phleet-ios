@@ -14,11 +14,29 @@ struct AgentDetailView: View {
 
     let model: ControlPlaneModel
     let agentName: String
-    /// Who can be chatted with, and what opens a thread. The link is offered only while this
-    /// agent is on that list: a link that leads to a refusal is worse than none. Read here, in
-    /// the screen's own body, so the link appears when the list arrives after the screen did.
     var chat: ChatModel?
-    var openChat: (() -> Void)?
+    var chatAction: ChatAction?
+
+    @Environment(\.dismiss) private var dismiss
+
+    enum ChatAction {
+        case returnToConversation
+        case openConversation(() -> Void)
+
+        func isAvailable(chatEnabled: Bool) -> Bool {
+            switch self {
+            case .returnToConversation: return true
+            case .openConversation: return chatEnabled
+            }
+        }
+    }
+
+    init(model: ControlPlaneModel, agentName: String, chat: ChatModel? = nil, chatAction: ChatAction? = nil) {
+        self.model = model
+        self.agentName = agentName
+        self.chat = chat
+        self.chatAction = chatAction
+    }
 
     var body: some View {
         Group {
@@ -83,10 +101,13 @@ struct AgentDetailView: View {
                 Text("agentDetail.task.title")
             }
 
-            if let openChat, chat?.agent(named: agent.agentName) != nil {
+            if let chatAction, chatAction.isAvailable(chatEnabled: chat?.agent(named: agent.agentName) != nil) {
                 Section {
                     Button {
-                        openChat()
+                        switch chatAction {
+                        case .returnToConversation: dismiss()
+                        case .openConversation(let open): open()
+                        }
                     } label: {
                         Label {
                             Text("agentDetail.chat")

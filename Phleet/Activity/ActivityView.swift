@@ -218,10 +218,10 @@ struct ActivityView: View {
             Button("activity.retrySteps") { Task { await model.setExpanded(item.id, true) } }
         }
         if let run = item.run(in: fleet.runs + runs.closed) {
-            NavigationLink("activity.run") { RunDetailView(fleet: fleet, runs: runs, snapshot: run) }
+            NavigationLink("activity.run", value: run)
         }
         if let agent = item.agent {
-            NavigationLink("activity.logs") { AgentLogView(agentName: agent) }
+            NavigationLink("activity.logs", value: AgentLogRoute(agentName: agent))
         }
     }
 }

@@ -83,6 +83,14 @@ final class ControlRenderingTests: XCTestCase {
         assertRenders(GateRow(gate: titledGate), "a titled gate row")
     }
 
+    func testChatActionIsAlwaysAvailableForTheExistingThreadButRequiresEligibilityForFleetHandoff() {
+        let back = AgentDetailView.ChatAction.returnToConversation
+        let handoff = AgentDetailView.ChatAction.openConversation {}
+        XCTAssertTrue(back.isAvailable(chatEnabled: false))
+        XCTAssertTrue(handoff.isAvailable(chatEnabled: true))
+        XCTAssertFalse(handoff.isAvailable(chatEnabled: false))
+    }
+
     func testAnAgentRowRendersInEveryState() {
         let statuses = ["busy", "idle", "stale", "dead", "offline", "not_provisioned", "novel"]
         for status in statuses {

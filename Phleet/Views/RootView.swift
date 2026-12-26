@@ -70,7 +70,10 @@ struct RootView: View {
     }
 
     private var tabs: some View {
-        TabView(selection: $selection) {
+        TabView(selection: Binding(get: { selection }, set: { pane in
+            if pane != selection { notificationVisit = UUID() }
+            selection = pane
+        })) {
             NavigationStack(path: $fleetPath) {
                 fleet
             }
@@ -135,7 +138,7 @@ struct RootView: View {
     /// still finds it. The request is cleared so it is honoured once.
     ///
     /// A request comes from a tapped notification, or from a link between tabs: an agent's screen
-    /// opening its thread, a thread opening its agent. Either way the name is only a hint. What
+    /// opening its thread. Either way the name is only a hint. What
     /// opens is what the server lists now; a run that has moved on, an agent that is gone or a
     /// thread whose chat was turned off leaves the person on the list instead.
     private func open(_ destination: PushDestination?) {
@@ -143,9 +146,15 @@ struct RootView: View {
         let visit = UUID()
         notificationVisit = visit
         switch destination {
-        case .fleet: selection = .fleet
-        case .runs: selection = .runs
-        case .chat: selection = .chat
+        case .fleet:
+            selection = .fleet
+            fleetPath = NavigationPath()
+        case .runs:
+            selection = .runs
+            runsPath = NavigationPath()
+        case .chat:
+            selection = .chat
+            chatPath = NavigationPath()
 
         case .gate(let target):
             selection = .fleet
@@ -201,7 +210,8 @@ struct RootView: View {
                 Task {
                     await model.readThreads()
                     guard notificationVisit == visit, selection == .chat, chatPath.isEmpty,
-                          appEnvironment.chat === model else { return }
+                          appEnvironment.chat === model,
+                          model.rooms.contains(where: { $0.id == conversationId }) else { return }
                     chatPath = NavigationPath([RoomRoute(id: conversationId)])
                 }
             }
@@ -236,7 +246,10 @@ struct RootView: View {
                 credential: credential,
                 push: appEnvironment.pushNotifications,
                 memory: appEnvironment.memory
-            )
+            ) { agentName in
+                fleetPath = NavigationPath()
+                open(.thread(agentName: agentName))
+            }
         } else {
             ProgressView()
         }

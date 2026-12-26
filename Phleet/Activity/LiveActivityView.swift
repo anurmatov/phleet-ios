@@ -119,10 +119,10 @@ struct LiveActivityView: View {
                     .accessibilityIdentifier("activity.stream.result")
                 HStack {
                     if let run = entry.run(in: fleet.runs + runs.closed) {
-                        NavigationLink("activity.run") { RunDetailView(fleet: fleet, runs: runs, snapshot: run) }
+                        NavigationLink("activity.run", value: run)
                     }
                     if let agent = entry.agent {
-                        NavigationLink("activity.logs") { AgentLogView(agentName: agent) }
+                        NavigationLink("activity.logs", value: AgentLogRoute(agentName: agent))
                     }
                 }
                 .font(.caption)
