@@ -32,6 +32,59 @@ final class ConversationSmokeTests: XCTestCase {
         add(screenshot)
     }
 
+    func testAgentProfileAndLogsStayOnTheConversationStack() {
+        let app = launchAndOpenTheThread()
+        let info = element(in: app, .conversationAgentInfo)
+        let composer = element(in: app, .conversationComposer)
+        let health = element(in: app, .agentDetailHealth)
+
+        XCTAssertTrue(info.waitForExistence(timeout: 10))
+        info.tap()
+        XCTAssertTrue(health.waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), "Back must return to this conversation")
+
+        info.tap()
+        let logs = element(in: app, .agentLogOpen)
+        if !logs.isHittable { app.swipeUp() }
+        XCTAssertTrue(logs.waitForExistence(timeout: 10))
+        logs.tap()
+        XCTAssertTrue(element(in: app, .agentLogLine).waitForExistence(timeout: 30))
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let returnToChat = element(in: app, .agentDetailChat)
+        if !returnToChat.isHittable { app.swipeDown() }
+        XCTAssertTrue(returnToChat.waitForExistence(timeout: 10), "Back from Logs must return to the profile")
+        returnToChat.tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), "Chat must return to the conversation")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(element(in: app, .chatAgent).waitForExistence(timeout: 10), "No duplicate thread on the stack")
+    }
+
+    func testFleetProfileHandsOffToChatAndLeavesFleetAtItsList() {
+        let app = SignIn.launch()
+        let row = app.descendants(matching: .any)
+            .matching(identifier: AccessibilityIdentifier.fleetAgent.identifier)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Scripted builder"))
+            .firstMatch
+        if !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+
+        let openChat = element(in: app, .agentDetailChat)
+        XCTAssertTrue(openChat.waitForExistence(timeout: 10))
+        openChat.tap()
+        XCTAssertTrue(element(in: app, .conversationComposer).waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Scripted builder"].exists)
+
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(element(in: app, .chatAgent).waitForExistence(timeout: 10))
+        AppTabs.selectFleet(in: app)
+        XCTAssertTrue(element(in: app, .fleetAgent).waitForExistence(timeout: 10))
+        XCTAssertFalse(element(in: app, .agentDetailHealth).exists, "Fleet must not retain the handed-off profile")
+    }
+
     func testSignInOpenThreadSendAndSeeATerminal() throws {
         let app = launchAndOpenTheThread()
 

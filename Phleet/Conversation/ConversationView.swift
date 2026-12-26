@@ -25,7 +25,7 @@ struct ConversationView: View {
     var onSeen: ((Int) -> Void)?
 
     /// Opens this agent's own screen. `nil` where the fleet does not list it.
-    var openAgent: (() -> Void)?
+    var agentProfile: AgentRoute?
     var roomPrincipal: String?
     var isRoomOwner = false
 
@@ -105,11 +105,9 @@ struct ConversationView: View {
                 .accessibilityIdentifier("conversation.search.open")
                 .disabled(model.conversationId == nil || showsSearch)
             }
-            if let openAgent {
+            if let agentProfile {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        openAgent()
-                    } label: {
+                    NavigationLink(value: agentProfile) {
                         Image(systemName: "info.circle")
                     }
                     .accessibilityIdentifier(AccessibilityIdentifier.conversationAgentInfo.identifier)

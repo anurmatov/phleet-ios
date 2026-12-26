@@ -18,6 +18,7 @@ struct FleetView: View {
     let push: PushNotificationsModel?
     /// The fleet's memory, or `nil` where there is no search to offer.
     var memory: MemoryModel?
+    let openThread: (String) -> Void
 
     @Environment(AppEnvironment.self) private var appEnvironment
     @Environment(\.scenePhase) private var scenePhase
@@ -27,25 +28,27 @@ struct FleetView: View {
     @State private var activityModel: ActivityModel?
     @State private var activityInstance: String?
 
+    private struct ActivityRoute: Hashable {}
+
+    init(model: ControlPlaneModel, credential: DeviceCredential, push: PushNotificationsModel?,
+         memory: MemoryModel? = nil, openThread: @escaping (String) -> Void) {
+        self.model = model
+        self.credential = credential
+        self.push = push
+        self.memory = memory
+        self.openThread = openThread
+    }
+
     private struct ActivityVisit: Equatable {
         let phase: ScenePhase
         let instance: String
     }
 
-    init(model: ControlPlaneModel, credential: DeviceCredential, push: PushNotificationsModel?, memory: MemoryModel? = nil) {
-        self.model = model
-        self.credential = credential
-        self.push = push
-        self.memory = memory
-    }
-
     var body: some View {
         List {
-            if activityInstance == credential.clientInstanceId, let activityModel, let runs = appEnvironment.runs {
+            if activityInstance == credential.clientInstanceId, activityModel != nil, appEnvironment.runs != nil {
                 Section {
-                    NavigationLink {
-                        ActivityView(fleet: model, runs: runs, model: activityModel)
-                    } label: {
+                    NavigationLink(value: ActivityRoute()) {
                         Label("activity.title", systemImage: "list.bullet.rectangle")
                     }
                     .accessibilityIdentifier(AccessibilityIdentifier.activityOpen.identifier)
@@ -67,8 +70,23 @@ struct FleetView: View {
                 model: model,
                 agentName: route.agentName,
                 chat: appEnvironment.chat,
-                openChat: chatOpener(for: route.agentName)
+                chatAction: .openConversation { openThread(route.agentName) }
             )
+        }
+        .navigationDestination(for: ActivityRoute.self) { _ in
+            if let activityModel, let runs = appEnvironment.runs {
+                ActivityView(fleet: model, runs: runs, model: activityModel)
+            }
+        }
+        .navigationDestination(for: WorkflowRun.self) { run in
+            if let runs = appEnvironment.runs {
+                RunDetailView(fleet: model, runs: runs, snapshot: run)
+            }
+        }
+        .navigationDestination(for: RunEventRoute.self) { route in
+            if let runs = appEnvironment.runs {
+                RunEventView(model: runs.eventValues(of: route.event, in: route.run))
+            }
         }
         .navigationDestination(for: MemorySearchRoute.self) { _ in
             if let memory {
@@ -155,13 +173,6 @@ struct FleetView: View {
         case .current:
             EmptyView()
         }
-    }
-
-    /// Asks the root to open this agent's thread on the Chat tab. Whether to offer it is the
-    /// agent screen's to decide, from the list of who can be chatted with.
-    private func chatOpener(for agentName: String) -> () -> Void {
-        let environment = appEnvironment
-        return { environment.requestedDestination = .thread(agentName: agentName) }
     }
 
     private var gatesSection: some View {

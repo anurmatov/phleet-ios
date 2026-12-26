@@ -11,7 +11,6 @@ struct ChatView: View {
     /// then show names only.
     var fleet: ControlPlaneModel?
 
-    @Environment(AppEnvironment.self) private var appEnvironment
     @State private var createsRoom = false
     @State private var editsRoom: ConversationSummary?
     @State private var roomActionFailed = false
@@ -154,9 +153,20 @@ struct ChatView: View {
                 model: model.conversation(for: agent),
                 speech: model.speech,
                 onSeen: { position in model.markSeen(agent, position: position) },
-                openAgent: agentOpener(for: agent), roomPrincipal: model.principalId
+                agentProfile: fleet?.agent(named: agent.agentName) == nil ? nil : AgentRoute(agentName: agent.agentName),
+                roomPrincipal: model.principalId
             )
             .toolbar(.hidden, for: .tabBar)
+        }
+        .navigationDestination(for: AgentRoute.self) { route in
+            if let fleet {
+                AgentDetailView(model: fleet, agentName: route.agentName, chatAction: .returnToConversation)
+                    .toolbar(.hidden, for: .tabBar)
+            }
+        }
+        .navigationDestination(for: AgentLogRoute.self) { route in
+            AgentLogView(agentName: route.agentName)
+                .toolbar(.hidden, for: .tabBar)
         }
         .refreshable {
             await model.load()
@@ -164,14 +174,6 @@ struct ChatView: View {
         .task {
             await model.load()
         }
-    }
-
-    /// Opens this agent's own screen on the Fleet tab, when the fleet lists it.
-    private func agentOpener(for agent: ChatAgent) -> (() -> Void)? {
-        guard fleet?.agent(named: agent.agentName) != nil else { return nil }
-        let environment = appEnvironment
-        let name = agent.agentName
-        return { environment.requestedDestination = .agent(name: name) }
     }
 
     private func unavailable(
