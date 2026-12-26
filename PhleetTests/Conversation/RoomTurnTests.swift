@@ -2,6 +2,23 @@ import XCTest
 @testable import Phleet
 
 final class RoomTurnTests: XCTestCase {
+    func testRoomTextGetsItsSenderFromTheDurableEvent() {
+        var machine = TurnStateMachine()
+        let sender = ConversationActor(kind: "user", id: "person-1", name: "Sam")
+        machine.registerLocalSubmission(id: "local-1", text: "Hello")
+        XCTAssertNil(machine.record("local-1")?.actor)
+        machine.reconcileReceipt(localSubmissionId: "local-1", acceptedSeq: 1)
+
+        XCTAssertTrue(machine.apply(ConversationEvent(
+            eventId: "message-1", seq: 1, kind: .submissionText,
+            identity: EventIdentity(submissionId: "durable-1"),
+            payload: .submissionText(SubmissionTextPayload(text: "Hello")),
+            actor: sender
+        )))
+        XCTAssertEqual(machine.record("durable-1")?.actor, sender)
+        XCTAssertEqual(machine.message(eventId: "message-1")?.actor, sender)
+    }
+
     func testConcurrentTurnsKeepIndependentActivityAndAgentNames() {
         var machine = TurnStateMachine()
         let first = ConversationActor(kind: "agent", id: "agent-1", name: "First")

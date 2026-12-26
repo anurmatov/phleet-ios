@@ -405,7 +405,6 @@ struct TurnStateMachine: Equatable, Sendable {
             localEchoIds.insert(id)
         }
         ensureRecord(id)
-        records[id]?.actor = event.actor
         records[id]?.text = text
         records[id]?.attachments = attachments
         records[id]?.replyToEventId = replyToEventId
@@ -622,6 +621,7 @@ struct TurnStateMachine: Equatable, Sendable {
             return
         }
         ensureRecord(id)
+        records[id]?.actor = event.actor
         records[id]?.text = text
         records[id]?.attachments = payload.attachments
         records[id]?.sentAt = event.emittedDate
