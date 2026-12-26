@@ -64,9 +64,20 @@ struct TranscriptEntryView: View {
     var stopRoomTurn: (() -> Void)?
     var stoppingRoomTurn = false
     var reactionRow: ((String) -> MessageReactionsView)?
+    var addReaction: ((String) -> AddReactionButton)?
     var senderAvatar: ((ConversationActor?, Bool) -> AvatarView)?
 
     @State private var activityExpanded: Bool?
+
+    private var sender: MessageSender {
+        MessageSender(record.actor, isRoom: isRoom, principalID: roomPrincipal)
+    }
+
+    /// The person's own message, and it failed.
+    private var failed: Bool {
+        if case .failed = record.state { return sender == .me }
+        return false
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -83,33 +94,23 @@ struct TranscriptEntryView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let quoted {
-                if let onOpenQuote, !quoted.text.isEmpty {
-                    Button { onOpenQuote(quoted.eventId) } label: {
-                        QuotedMessageView(quoted: quoted, agentName: agentName, roomPrincipal: roomPrincipal)
-                    }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                } else {
-                    QuotedMessageView(quoted: quoted, agentName: agentName, roomPrincipal: roomPrincipal)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-            }
-
-            if !isRoom || record.actor?.kind != "agent" {
-                VStack(alignment: .leading, spacing: 6) {
-                    if record.textEventId != nil {
-                        HStack {
-                            senderAvatar?(record.actor, false)
-                            if isRoom, let actor = record.actor {
-                                Text(verbatim: actor.senderLabel(for: roomPrincipal))
-                                    .font(.caption.weight(.semibold))
-                            }
+            if sender != .agent {
+                ShareOfWidth(share: sender.widthShare) {
+                    VStack(alignment: sender.side, spacing: 6) {
+                        // The reader's own message needs no name: its side and its colour say whose it is.
+                        if sender == .person, let actor = record.actor {
+                            MessageSenderHeader(
+                                actor: actor,
+                                roomPrincipal: roomPrincipal,
+                                avatar: senderAvatar?(actor, false)
+                            )
                         }
+                        quote
+                        humanBody
+                        if let id = record.textEventId { reactionRow?(id) }
                     }
-                    humanBody
-                    if let id = record.textEventId { reactionRow?(id) }
                 }
+                .frame(maxWidth: .infinity, alignment: sender.edge)
                 .modifier(TranscriptEventTarget(eventID: record.textEventId, highlighted: highlightedEventID))
             }
 
@@ -144,6 +145,19 @@ struct TranscriptEntryView: View {
         }
     }
 
+    @ViewBuilder
+    private var quote: some View {
+        if let quoted {
+            let card = QuotedMessageView(quoted: quoted, agentName: agentName, roomPrincipal: roomPrincipal)
+            if let onOpenQuote, !quoted.text.isEmpty {
+                Button { onOpenQuote(quoted.eventId) } label: { card }
+                    .buttonStyle(.plain)
+            } else {
+                card
+            }
+        }
+    }
+
     /// The person's own words, or a plain statement of why they are not here.
     ///
     /// A reply with no question above it reads as the agent talking to itself, so a missing
@@ -152,13 +166,8 @@ struct TranscriptEntryView: View {
     /// different fact from one whose text is unavailable, and is said differently.
     @ViewBuilder
     private var humanBody: some View {
-        if !record.attachments.isEmpty {
-            VStack(alignment: .trailing, spacing: 6) {
-                ForEach(record.attachments) { attachment in
-                    SentAttachmentView(attachment: attachment, images: images)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+        ForEach(record.attachments) { attachment in
+            SentAttachmentView(attachment: attachment, images: images)
         }
 
         if let text = record.text, text.isEmpty, !record.attachments.isEmpty {
@@ -172,8 +181,8 @@ struct TranscriptEntryView: View {
                 identifier: .conversationMessageBody,
                 copyActionKey: "conversation.copy.message"
             )
-            .modifier(LinkPreviewMessage(text: text))
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            .modifier(LinkPreviewMessage(text: text, onOwnBubble: sender == .me && !failed))
+            .modifier(MessageBubble(sender: sender, failed: failed))
         } else if record.text == nil {
             statedBody(
                 "conversation.message.unavailable",
@@ -193,50 +202,70 @@ struct TranscriptEntryView: View {
         let said = String(localized: key)
         return Text(verbatim: said)
             .font(.body.italic())
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .trailing)
             .accessibilityIdentifier(identifier.identifier)
             .accessibilityLabel(String(localized: "conversation.speaker.you") + ". " + said)
+            .modifier(MessageBubble(sender: sender, failed: failed))
     }
 
-    /// State and the answered-together marker as one spoken element: neither is worth stopping
-    /// on separately, and both are chrome rather than content.
+    /// The row under the person's message, or under an agent's turn that has no message to show.
     private var stateRow: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            HStack(spacing: 6) {
-                if let onReply, let eventId = record.textEventId {
-                    replyButton {
-                        onReply(
-                            QuotedMessage(
-                                eventId: eventId,
-                                author: .you,
-                                text: QuotedMessage.excerpt(record.text ?? ""), actor: record.actor
-                            )
-                        )
-                    }
-                }
-                if !isRoom || record.textEventId == nil {
-                    Image(systemName: stateSymbol)
-                        .imageScale(.small)
-                    Text(stateKey)
-                        .font(.caption)
-                }
-                if let sentAt = record.sentAt {
-                    Text(sentAt, style: .time)
-                        .font(.caption)
-                        .monospacedDigit()
+        VStack(alignment: sender.side, spacing: 4) {
+            if sender == .person, let eventId = record.textEventId {
+                IncomingMessageFooter(
+                    at: record.sentAt,
+                    onReply: replyToMessage,
+                    addReaction: addReaction?(eventId)
+                )
+            } else {
+                MessageFooterRow(side: sender.side) {
+                    if let eventId = record.textEventId { addReaction?(eventId) }
+                    if let replyToMessage { ReplyButton(action: replyToMessage) }
+                    stateLine
                 }
             }
 
             if record.isAnsweredTogether {
                 Text("conversation.state.answeredTogether")
                     .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    // `stateLine` says it.
+                    .accessibilityHidden(sender != .person)
             }
         }
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .trailing)
+        .frame(maxWidth: .infinity, alignment: sender.edge)
+    }
+
+    /// State, time and the answered-together marker as one spoken element: none is worth stopping
+    /// on separately, and all are chrome rather than content. The buttons beside it stay their own
+    /// elements: merged into this one, neither could be reached.
+    private var stateLine: some View {
+        HStack(spacing: 6) {
+            if !isRoom || record.textEventId == nil || failed {
+                Image(systemName: stateSymbol)
+                    .imageScale(.small)
+                Text(stateKey)
+                    .font(.caption)
+            }
+            if let sentAt = record.sentAt {
+                Text(sentAt, style: .time)
+                    .font(.caption)
+                    .monospacedDigit()
+            }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(stateSpokenLabel)
+    }
+
+    private var replyToMessage: (() -> Void)? {
+        guard let onReply, let eventId = record.textEventId else { return nil }
+        return {
+            onReply(QuotedMessage(
+                eventId: eventId,
+                author: .you,
+                text: QuotedMessage.excerpt(record.text ?? ""),
+                actor: record.actor
+            ))
+        }
     }
 
     /// A selectable message body.
@@ -258,58 +287,18 @@ struct TranscriptEntryView: View {
             .accessibilityAction(named: Text(copyActionKey)) { putOnPasteboard(text) }
     }
 
-    /// An agent's reply, rendered as Markdown (`ReplyMarkdown`): text, lists, code and tables,
-    /// never HTML. The person's own messages stay plain text, exactly as typed.
-    ///
-    /// What is spoken and what the copy action takes is the rendered text, without the Markdown
-    /// punctuation — the same characters a long press and Select All would copy.
-    private func replyBody(_ text: String, actor: ConversationActor?) -> some View {
-        MarkdownBlocksView(
-            text: text,
-            identifier: .conversationReplyBody,
-            spokenPrefix: actor?.senderLabel(for: roomPrincipal) ?? String(localized: "conversation.speaker.agent"),
-            copyActionKey: "conversation.copy.reply"
-        )
-    }
-
     private func replyView(_ reply: AgentReply) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                senderAvatar?(reply.actor, true)
-                if let actor = reply.actor {
-                    Text(verbatim: actor.senderLabel(for: roomPrincipal)).font(.caption.weight(.semibold))
-                }
-            }
-            if reply.isRecovered {
-                Text("conversation.recovered")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            if reply.text.isEmpty && reply.attachments.isEmpty {
-                // `completion: "idle"` legitimately carries empty text. An empty bubble would
-                // read as a rendering fault.
-                Text("conversation.reply.empty")
-                    .font(.body.italic())
-                    .foregroundStyle(.secondary)
-            } else if !reply.text.isEmpty {
-                replyBody(reply.text, actor: reply.actor)
-                    .modifier(LinkPreviewMessage(text: reply.text))
-            }
-            ForEach(reply.attachments) { attachment in
-                SentAttachmentView(attachment: attachment, images: images)
-            }
-            if reply.completion != .completed || reply.isPartial || reply.truncated {
-                Text(qualifierKey(for: reply))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            SpeechPlaybackButton(reply: reply, speech: speech)
-            messageFooter(at: reply.at, eventId: reply.id, text: reply.text)
-            reactionRow?(reply.id)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(AccessibilityIdentifier.conversationAgentReply.identifier)
+        AgentReplyView(
+            reply: reply,
+            agentName: agentName,
+            roomPrincipal: roomPrincipal,
+            images: images,
+            speech: speech,
+            avatar: senderAvatar?(reply.actor, true),
+            reactions: reactionRow?(reply.id),
+            addReaction: addReaction?(reply.id),
+            onReply: onReply
+        )
     }
 
     private var activityCard: some View {
@@ -377,8 +366,8 @@ struct TranscriptEntryView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            messageFooter(at: said.at, eventId: said.id, text: said.text)
             reactionRow?(said.id)
+            IncomingMessageFooter(at: said.at, onReply: replyAction(to: said), addReaction: addReaction?(said.id))
         }
         .padding(.leading, 10)
         .overlay(alignment: .leading) {
@@ -390,43 +379,16 @@ struct TranscriptEntryView: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// Under something the agent wrote: when, and a way to answer it.
-    @ViewBuilder
-    private func messageFooter(at: Date?, eventId: String, text: String) -> some View {
-        if at != nil || (onReply != nil && !text.isEmpty) {
-            HStack(spacing: 10) {
-                if let at {
-                    Text(at, style: .time)
-                        .font(.caption2)
-                        .monospacedDigit()
-                }
-                if let onReply, !text.isEmpty {
-                    replyButton {
-                        onReply(
-                            QuotedMessage(
-                                eventId: eventId,
-                                author: .agent,
-                                text: QuotedMessage.excerpt(text), actor: record.actor
-                            )
-                        )
-                    }
-                }
-            }
-            .foregroundStyle(.secondary)
+    private func replyAction(to said: InterimMessage) -> (() -> Void)? {
+        guard let onReply, !said.text.isEmpty else { return nil }
+        return {
+            onReply(QuotedMessage(
+                eventId: said.id,
+                author: .agent,
+                text: QuotedMessage.excerpt(said.text),
+                actor: record.actor
+            ))
         }
-    }
-
-    /// A small button, so it does not take the long press a message's text needs for selection.
-    private func replyButton(_ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: "arrowshape.turn.up.left")
-                .imageScale(.small)
-                .frame(minWidth: 28, minHeight: 28)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(AccessibilityIdentifier.conversationReply.identifier)
-        .accessibilityLabel(AccessibilityIdentifier.conversationReply.localizedLabel)
     }
 
     // MARK: - Pasteboard
@@ -436,13 +398,6 @@ struct TranscriptEntryView: View {
     }
 
     // MARK: - Copy
-
-    private func qualifierKey(for reply: AgentReply) -> LocalizedStringKey {
-        if reply.truncated { return "conversation.reply.truncated" }
-        if reply.isPartial { return "conversation.reply.partial" }
-        if reply.completion == .idle { return "conversation.reply.idle" }
-        return "conversation.reply.incomplete"
-    }
 
     private var stateKey: LocalizedStringKey {
         switch record.state {
@@ -530,13 +485,18 @@ struct QuotedMessageView: View {
             }
         }
         .foregroundStyle(.secondary)
-        .padding(.vertical, 4)
-        .padding(.leading, 8)
+        .padding(.vertical, 6)
+        .padding(.leading, 11)
+        .padding(.trailing, 10)
+        .background(Color(uiColor: .secondarySystemBackground))
         .overlay(alignment: .leading) {
             Rectangle()
                 .fill(.tertiary)
-                .frame(width: 2)
+                .frame(width: 3)
         }
+        .clipShape(UnevenRoundedRectangle(
+            topLeadingRadius: 4, bottomLeadingRadius: 4, bottomTrailingRadius: 8, topTrailingRadius: 8
+        ))
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier(AccessibilityIdentifier.conversationQuote.identifier)
         .accessibilityLabel(
@@ -569,8 +529,11 @@ struct SpeechPlaybackButton: View {
             } label: {
                 Label(title, systemImage: playing ? "stop.circle" : "speaker.wave.2")
                     .font(.caption)
+                    .foregroundStyle(playing ? Color.accentColor : Color.secondary)
+                    .frame(minHeight: 28)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
         }
     }
 }

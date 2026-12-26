@@ -26,12 +26,16 @@ struct LinkPreviewMessage: ViewModifier {
     }
 
     private let text: String
+    private let onOwnBubble: Bool
     @Environment(\.linkPreviewViewport) private var viewport
     @State private var visible = false
     @State private var result: (Request, LinkPreview?)?
 
-    init(text: String) {
+    /// `onOwnBubble`: on the reader's own colour the card is an outline in the text's colour, as a
+    /// tinted ground or a fainter shade of the text would be hard to read there.
+    init(text: String, onOwnBubble: Bool = false) {
         self.text = text
+        self.onOwnBubble = onOwnBubble
     }
 
     func body(content: Content) -> some View {
@@ -66,7 +70,8 @@ struct LinkPreviewMessage: ViewModifier {
             Link(destination: url) {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: site).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(verbatim: site).font(.caption).lineLimit(1)
+                            .foregroundStyle(onOwnBubble ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.secondary)
                         if let title = preview.title {
                             Text(verbatim: title).font(.subheadline.weight(.semibold)).lineLimit(1)
                         }
@@ -85,7 +90,10 @@ struct LinkPreviewMessage: ViewModifier {
                     }
                 }
                 .padding(8)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: 8)
+                    if onOwnBubble { shape.strokeBorder(.primary) } else { shape.fill(.quaternary) }
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: [site, preview.title, preview.description].compactMap { $0 }
