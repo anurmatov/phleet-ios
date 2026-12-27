@@ -212,7 +212,8 @@ extension EventPayload {
                     text: EventPayload.string(container, "text") ?? "",
                     truncated: EventPayload.bool(container, "truncated"),
                     attachments: EventPayload.attachments(container, "attachments"),
-                    proactive: EventPayload.bool(container, "proactive") ?? false
+                    proactive: EventPayload.bool(container, "proactive") ?? false,
+                    replyToEventId: EventPayload.string(container, "replyToEventId")
                 )
             )
 
@@ -236,7 +237,8 @@ extension EventPayload {
                     truncated: EventPayload.bool(container, "truncated"),
                     mergedSubmissionIds: EventPayload.strings(container, "mergedSubmissionIds"),
                     attachments: EventPayload.attachments(container, "attachments"),
-                    reactionOnly: EventPayload.bool(container, "reactionOnly") ?? false
+                    reactionOnly: EventPayload.bool(container, "reactionOnly") ?? false,
+                    replyToEventId: EventPayload.string(container, "replyToEventId")
                 )
             )
 

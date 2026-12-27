@@ -71,6 +71,7 @@ struct AgentReply: Equatable, Sendable, Identifiable {
     var at: Date?
     var attachments: [AttachmentDescriptor] = []
     var actor: ConversationActor? = nil
+    var replyToEventId: String? = nil
 }
 
 /// Something the agent wrote mid-turn, before going on to a tool: part of what it said, shown in
@@ -431,7 +432,15 @@ struct TurnStateMachine: Equatable, Sendable {
     /// nothing. A message that has aged out of the thread, or was never loaded, is reported with
     /// empty text: the row is still a reply, with nothing to quote.
     func quoted(for record: SubmissionRecord) -> QuotedMessage? {
-        guard let target = record.replyToEventId else { return nil }
+        quote(target: record.replyToEventId)
+    }
+
+    func quoted(for reply: AgentReply) -> QuotedMessage? {
+        quote(target: reply.replyToEventId)
+    }
+
+    private func quote(target: String?) -> QuotedMessage? {
+        guard let target else { return nil }
         return message(eventId: target) ?? QuotedMessage(eventId: target, author: .agent, text: "")
     }
 
@@ -589,7 +598,8 @@ struct TurnStateMachine: Equatable, Sendable {
                         isRecovered: !payload.proactive,
                         at: event.emittedDate,
                         attachments: payload.attachments,
-                        actor: event.actor
+                        actor: event.actor,
+                        replyToEventId: payload.replyToEventId
                     )
                 )
             )
@@ -847,7 +857,8 @@ struct TurnStateMachine: Equatable, Sendable {
                 isRecovered: false,
                 at: event.emittedDate,
                 attachments: payload.attachments,
-                actor: event.actor
+                actor: event.actor,
+                replyToEventId: payload.replyToEventId
             )
         }
 

@@ -51,6 +51,7 @@ struct TranscriptEntryView: View {
 
     /// The earlier message this one answers, when it answers one.
     var quoted: QuotedMessage?
+    var replyQuote: QuotedMessage?
     /// What the agent is called, for naming whose message a reply answers.
     var agentName: String = ""
     var onOpenQuote: ((String) -> Void)?
@@ -148,13 +149,9 @@ struct TranscriptEntryView: View {
     @ViewBuilder
     private var quote: some View {
         if let quoted {
-            let card = QuotedMessageView(quoted: quoted, agentName: agentName, roomPrincipal: roomPrincipal)
-            if let onOpenQuote, !quoted.text.isEmpty {
-                Button { onOpenQuote(quoted.eventId) } label: { card }
-                    .buttonStyle(.plain)
-            } else {
-                card
-            }
+            QuotedMessageView(
+                quoted: quoted, agentName: agentName, roomPrincipal: roomPrincipal, onOpenQuote: onOpenQuote
+            )
         }
     }
 
@@ -290,6 +287,8 @@ struct TranscriptEntryView: View {
     private func replyView(_ reply: AgentReply) -> some View {
         AgentReplyView(
             reply: reply,
+            quoted: replyQuote,
+            onOpenQuote: onOpenQuote,
             agentName: agentName,
             roomPrincipal: roomPrincipal,
             images: images,
@@ -470,8 +469,18 @@ struct QuotedMessageView: View {
     let quoted: QuotedMessage
     var agentName: String = ""
     var roomPrincipal: String?
+    var onOpenQuote: ((String) -> Void)?
 
     var body: some View {
+        if let onOpenQuote, !quoted.text.isEmpty {
+            Button { onOpenQuote(quoted.eventId) } label: { card }
+                .buttonStyle(.plain)
+        } else {
+            card
+        }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: author)
                 .font(.caption2.weight(.semibold))
