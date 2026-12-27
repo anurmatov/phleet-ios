@@ -103,6 +103,7 @@ struct ConversationTranscriptView: View {
                                     images: model.images,
                                     sendAgain: { Task { await model.sendAgain(after: submissionId) } },
                                     quoted: machine.quoted(for: record),
+                                    replyQuote: record.reply.flatMap { machine.quoted(for: $0) },
                                     agentName: model.agent.displayName,
                                     onOpenQuote: { model.jumpToQuote($0) },
                                     onReply: { message in
@@ -134,6 +135,8 @@ struct ConversationTranscriptView: View {
                         case .recoveredAnswer(let reply):
                             AgentReplyView(
                                 reply: reply,
+                                quoted: machine.quoted(for: reply),
+                                onOpenQuote: { model.jumpToQuote($0) },
                                 agentName: model.agent.displayName,
                                 roomPrincipal: roomPrincipal,
                                 images: model.images,

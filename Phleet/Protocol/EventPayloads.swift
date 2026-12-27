@@ -287,6 +287,7 @@ struct TurnRecoveredAnswerPayload: Equatable, Sendable {
     var attachments: [AttachmentDescriptor] = []
     /// The agent sent this first. It was recovered from nothing, so it is not labelled so.
     var proactive = false
+    var replyToEventId: String?
 }
 
 /// A whole message the agent wrote mid-turn, before a tool call. The server sends it only once a
@@ -308,6 +309,7 @@ struct TurnFinalPayload: Equatable, Sendable {
     let mergedSubmissionIds: [String]
     var attachments: [AttachmentDescriptor] = []
     var reactionOnly = false
+    var replyToEventId: String?
 }
 
 struct TurnErrorPayload: Equatable, Sendable {

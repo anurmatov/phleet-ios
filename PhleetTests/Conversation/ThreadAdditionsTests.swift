@@ -227,6 +227,53 @@ final class ThreadAdditionsTests: XCTestCase {
         )
     }
 
+    func testFinalWithoutReplyTargetKeepsTheOriginalLayoutState() throws {
+        let event = try ConversationEvent.decode(from: Data("""
+        {"eventId":"answer","kind":"turn.final","identity":{"submissionId":"s1"},
+         "payload":{"text":"Done.","completion":"completed"}}
+        """.utf8))
+        guard case .turnFinal(let payload) = event.payload else { return XCTFail("Expected final") }
+        XCTAssertNil(payload.replyToEventId)
+        let state = machine([event])
+        let reply = try XCTUnwrap(state.record("s1")?.reply)
+        XCTAssertNil(state.quoted(for: reply))
+    }
+
+    func testAgentFinalQuotesHumanAndRecoveredAnswerQuotesAgent() throws {
+        let final = try ConversationEvent.decode(from: Data("""
+        {"eventId":"answer","kind":"turn.final","identity":{"submissionId":"s1"},
+         "actor":{"kind":"agent","id":"agent1","name":"Helper"},
+         "payload":{"text":"Done.","completion":"completed","replyToEventId":"question"}}
+        """.utf8))
+        guard case .turnFinal(let payload) = final.payload else { return XCTFail("Expected final") }
+        XCTAssertEqual(payload.replyToEventId, "question")
+        let recovered = try ConversationEvent.decode(from: Data("""
+        {"eventId":"followup","kind":"turn.recovered_answer",
+         "payload":{"text":"Also tested.","replyToEventId":"answer"}}
+        """.utf8))
+        let state = machine([
+            TestEvent.text("s0", seq: 1, text: "Please  fix.", eventId: "question"),
+            final, recovered
+        ])
+        let reply = try XCTUnwrap(state.record("s1")?.reply)
+        XCTAssertEqual(state.quoted(for: reply), QuotedMessage(eventId: "question", author: .you, text: "Please fix."))
+        guard case .recoveredAnswer(let followup)? = state.entries.last else { return XCTFail("Expected follow-up") }
+        XCTAssertEqual(
+            state.quoted(for: followup),
+            QuotedMessage(eventId: "answer", author: .agent, text: "Done.", actor: final.actor)
+        )
+    }
+
+    func testAgentReplyKeepsUnavailableQuoteWhenTargetExpired() throws {
+        let event = try ConversationEvent.decode(from: Data("""
+        {"eventId":"answer","kind":"turn.final","identity":{"submissionId":"s1"},
+         "payload":{"text":"Done.","completion":"completed","replyToEventId":"expired"}}
+        """.utf8))
+        let state = machine([event])
+        let reply = try XCTUnwrap(state.record("s1")?.reply)
+        XCTAssertEqual(state.quoted(for: reply), QuotedMessage(eventId: "expired", author: .agent, text: ""))
+    }
+
     func testAQuotationIsOneLineAndCutShort() {
         XCTAssertEqual(QuotedMessage.excerpt("  spaced \n\n out  "), "spaced out")
         let long = QuotedMessage.excerpt(String(repeating: "x", count: 400))

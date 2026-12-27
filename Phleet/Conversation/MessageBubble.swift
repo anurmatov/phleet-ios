@@ -191,6 +191,8 @@ struct ReplyButton: View {
 /// or a message it sent first.
 struct AgentReplyView: View {
     let reply: AgentReply
+    var quoted: QuotedMessage?
+    var onOpenQuote: ((String) -> Void)?
     /// What the agent is called where its message does not say, as in a direct thread.
     var agentName = ""
     var roomPrincipal: String?
@@ -212,6 +214,11 @@ struct AgentReplyView: View {
                     Text("conversation.recovered")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                }
+                if let quoted {
+                    QuotedMessageView(
+                        quoted: quoted, agentName: agentName, roomPrincipal: roomPrincipal, onOpenQuote: onOpenQuote
+                    )
                 }
                 if !reply.text.isEmpty {
                     words
