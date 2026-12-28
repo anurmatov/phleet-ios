@@ -197,6 +197,20 @@ final class ChatModel {
         agents.first { $0.agentName == name }
     }
 
+    /// Queue the jump on the same model that the navigation destination will present.
+    func prepareMessageLink(_ link: ChatMessageLink) -> ConversationModel? {
+        let destination: ConversationModel?
+        if let room = rooms.first(where: { $0.seenKey == link.target }) {
+            destination = conversation(for: room)
+        } else if let agent = agent(named: link.target) {
+            destination = conversation(for: agent)
+        } else {
+            return nil
+        }
+        destination?.pendingMessageID = link.eventID
+        return destination
+    }
+
     /// This agent's thread. The same model every time, for the life of the sign-in.
     func conversation(for agent: ChatAgent) -> ConversationModel {
         if let existing = conversations[agent.agentName] {

@@ -120,6 +120,10 @@ final class RequestURLTests: XCTestCase {
         XCTAssertEqual(window.nextAfterSeq, 51)
         XCTAssertEqual(window.hasOlder, true)
         XCTAssertEqual(window.hasNewer, false)
+        let byID = try await api.window(
+            origin: origin, accessToken: "sample", conversationId: "thread", aroundEventId: "event-49", limit: 50
+        )
+        XCTAssertEqual(byID, window)
     }
 
     func testAChatRequestCarriesTheTokenAndTheProxysServiceTokenInHeadersOnly() throws {
@@ -210,8 +214,10 @@ private final class SearchURLProtocol: URLProtocol {
             ])
             body = #"{"protocol":"fleet.conversation.v1","matches":[{"seq":49,"eventId":"event-49","kind":"submission.text","snippet":"Preview"}],"hasMore":true}"#
         case "/v1/conversations/thread/events":
+            let byID = query.last?.value == "50"
             XCTAssertEqual(query, [
-                URLQueryItem(name: "aroundSeq", value: "49"), URLQueryItem(name: "limit", value: "100")
+                byID ? URLQueryItem(name: "aroundEventId", value: "event-49") : URLQueryItem(name: "aroundSeq", value: "49"),
+                URLQueryItem(name: "limit", value: byID ? "50" : "100")
             ])
             body = #"{"protocol":"fleet.conversation.v1","events":[],"nextAfterSeq":51,"hasOlder":true,"hasNewer":false}"#
         default:

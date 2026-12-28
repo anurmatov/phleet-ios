@@ -188,6 +188,7 @@ enum AccessibilityIdentifier: String, CaseIterable {
     case conversationAttachmentUnavailable = "conversation.attachmentUnavailable"
     case conversationInterim = "conversation.interim"
     case conversationTrail = "conversation.trail"
+    case conversationCopyLink = "conversation.copyLink"
     case conversationReply = "conversation.reply"
     case conversationQuote = "conversation.quote"
     case conversationReplyingTo = "conversation.replyingTo"

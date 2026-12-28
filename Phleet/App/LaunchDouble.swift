@@ -351,6 +351,16 @@ final class ScriptedBackend: FleetAPIClient, ConversationStream {
     }
 
     func window(
+        origin: URL, accessToken: String, conversationId: String, aroundEventId: String, limit: Int
+    ) async throws -> CatchUpResponse {
+        guard let seq = seededEvents.first(where: { $0.eventId == aroundEventId })?.seq else {
+            throw FleetAPIError.unexpectedStatus(404)
+        }
+        return try await window(origin: origin, accessToken: accessToken, conversationId: conversationId,
+                                aroundSeq: seq, limit: limit)
+    }
+
+    func window(
         origin: URL, accessToken: String, conversationId: String, aroundSeq: Int, limit: Int
     ) async throws -> CatchUpResponse {
         let events = seededEvents.filter { abs(($0.seq ?? 0) - aroundSeq) <= 3 }

@@ -27,6 +27,7 @@ struct ConversationView: View {
     var agentProfile: AgentRoute?
     var roomPrincipal: String?
     var isRoomOwner = false
+    var openThread: (ChatMessageLink) -> Bool = { _ in false }
 
     @State private var announcedCount = 0
     @State private var showsSearch = false
@@ -41,6 +42,14 @@ struct ConversationView: View {
                 Task { await model.resumeManually() }
             }
 
+            if model.messageUnavailable {
+                Text("Message unavailable")
+                    .font(.caption)
+                    .task {
+                        try? await Task.sleep(for: .seconds(3))
+                        if !Task.isCancelled { model.messageUnavailable = false }
+                    }
+            }
             if showsSearch { searchBar }
             if model.detachedHistory != nil {
                 Button("Jump to latest") { model.jumpToLatest() }
@@ -59,6 +68,22 @@ struct ConversationView: View {
                     scrollRequest: scrollRequest,
                     composerFocused: $composerFocused
                 )
+                .environment(model)
+                .environment(\.openURL, OpenURLAction { url in
+                    guard let link = ChatMessageLink.parse(url, origin: model.origin) else {
+                        return ReplyMarkdown.isOpenable(url) ? .systemAction : .discarded
+                    }
+                    if link.target == model.messageTarget {
+                        model.pendingMessageID = link.eventID
+                        model.openPendingMessage()
+                    } else if !openThread(link) {
+                        model.messageUnavailable = true
+                    }
+                    return .handled
+                })
+                .onChange(of: model.conversationId, initial: true) { _, _ in
+                    model.openPendingMessage()
+                }
                 ConversationComposerView(
                     model: model,
                     speech: speech,
@@ -123,6 +148,7 @@ struct ConversationView: View {
             if scenePhase == .active { onSeen?(position) }
         }
         .onDisappear {
+            model.pendingMessageID = nil
             if showsSearch { model.closeSearch() }
             model.speechAudio.cancel()
         }

@@ -152,6 +152,7 @@ struct MessageFooterRow<Content: View>: View {
 /// Under a message someone else wrote: when, and what can be done with it.
 struct IncomingMessageFooter: View {
     let at: Date?
+    let eventID: String
     var listen: SpeechPlaybackButton?
     var onReply: (() -> Void)?
     var addReaction: AddReactionButton?
@@ -164,8 +165,38 @@ struct IncomingMessageFooter: View {
                     .monospacedDigit()
             }
             listen
+            CopyMessageLinkButton(eventID: eventID)
             if let onReply { ReplyButton(action: onReply) }
             addReaction
+        }
+    }
+}
+
+struct CopyMessageLinkButton: View {
+    let eventID: String
+    @Environment(ConversationModel.self) private var model: ConversationModel?
+    @State private var copied = false
+
+    var body: some View {
+        if let model, let url = ChatMessageLink(target: model.messageTarget, eventID: eventID).url(origin: model.origin) {
+            Button {
+                UIPasteboard.general.string = url.absoluteString
+                copied = true
+                AccessibilityNotification.Announcement(String(localized: "Link copied")).post()
+            } label: {
+                Image(systemName: copied ? "checkmark" : "link")
+                    .imageScale(.small)
+                    .frame(minWidth: 28, minHeight: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(AccessibilityIdentifier.conversationCopyLink.identifier)
+            .accessibilityLabel(AccessibilityIdentifier.conversationCopyLink.localizedLabel)
+            .task(id: copied) {
+                guard copied else { return }
+                try? await Task.sleep(for: .seconds(2))
+                copied = false
+            }
         }
     }
 }
@@ -240,7 +271,7 @@ struct AgentReplyView: View {
                 }
                 reactions
                 IncomingMessageFooter(
-                    at: reply.at,
+                    at: reply.at, eventID: reply.id,
                     listen: SpeechPlaybackButton(reply: reply, speech: speech),
                     onReply: replyAction,
                     addReaction: addReaction

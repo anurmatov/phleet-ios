@@ -21,7 +21,7 @@ import Foundation
 /// Never HTML. Nothing here interprets markup as HTML or hands text to anything that would; a
 /// tag in a reply is shown as the characters it is, with the parser's HTML mark taken off.
 ///
-/// A link is kept only when it opens a web page (`http` or `https`). Anything else — a custom
+/// Only web links and validated chat message fragments survive. Anything else — a custom
 /// scheme, a script URL, a path with no scheme — stays visible as text and opens nothing.
 enum ReplyMarkdown {
 
@@ -448,7 +448,7 @@ enum ReplyMarkdown {
         var cleaned = AttributedString()
         for run in parsed.runs {
             var piece = AttributedString(parsed[run.range])
-            if let link = run.link, !isOpenable(link) {
+            if let link = run.link, !isOpenable(link), ChatMessageLink.parse(link) == nil {
                 piece.link = nil
             }
             if let intent = run.inlinePresentationIntent, intent.contains(.inlineHTML) {
@@ -456,6 +456,12 @@ enum ReplyMarkdown {
                 // so the tag is plain text to everything that draws it.
                 let rest = intent.subtracting(.inlineHTML)
                 piece.inlinePresentationIntent = rest.isEmpty ? nil : rest
+            }
+            if run.link == nil, run.inlinePresentationIntent?.contains(.code) != true,
+               String(piece.characters).contains("#chat/") {
+                var linked = ChatMessageLink.linking(String(piece.characters))
+                linked.mergeAttributes(run.attributes)
+                piece = linked
             }
             cleaned.append(piece)
         }

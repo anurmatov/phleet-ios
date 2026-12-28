@@ -170,6 +170,15 @@ final class URLSessionFleetAPIClient: FleetAPIClient {
     }
 
     func window(
+        origin: URL, accessToken: String, conversationId: String, aroundEventId: String, limit: Int
+    ) async throws -> CatchUpResponse {
+        try await events(
+            origin: origin, accessToken: accessToken, conversationId: conversationId,
+            cursor: URLQueryItem(name: "aroundEventId", value: aroundEventId), limit: limit
+        )
+    }
+
+    func window(
         origin: URL, accessToken: String, conversationId: String, aroundSeq: Int, limit: Int
     ) async throws -> CatchUpResponse {
         try await events(

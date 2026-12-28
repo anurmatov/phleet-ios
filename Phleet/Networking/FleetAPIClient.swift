@@ -117,6 +117,10 @@ protocol FleetAPIClient {
     ) async throws -> CatchUpResponse
 
     func window(
+        origin: URL, accessToken: String, conversationId: String, aroundEventId: String, limit: Int
+    ) async throws -> CatchUpResponse
+
+    func window(
         origin: URL, accessToken: String, conversationId: String, aroundSeq: Int, limit: Int
     ) async throws -> CatchUpResponse
 

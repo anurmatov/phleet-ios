@@ -788,6 +788,18 @@
         }
       }
     },
+    "a11y.conversation.copyLink" : {
+      "comment" : "Spoken label for the button that copies a message link.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy link"
+          }
+        }
+      }
+    },
     "a11y.conversation.reply" : {
       "comment" : "Spoken label for the button that starts a reply to a message.",
       "extractionState" : "manual",
