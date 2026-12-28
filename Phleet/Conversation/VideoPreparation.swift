@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreTransferable
 import Foundation
+import UIKit
 import UniformTypeIdentifiers
 
 enum LibraryVideo: Transferable {
@@ -10,12 +11,8 @@ enum LibraryVideo: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation<LibraryVideo>(importedContentType: .movie) { received in
             // Photos owns the received file. Never use its URL beyond this callback.
-            let directory = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-            defer { try? FileManager.default.removeItem(at: directory) }
-            let copy = directory.appendingPathComponent(received.file.lastPathComponent)
-            try FileManager.default.copyItem(at: received.file, to: copy)
+            let copy = try VideoPreparation.temporaryCopy(of: received.file)
+            defer { VideoPreparation.remove(copy) }
             do {
                 return .ready(try await VideoPreparation.prepare(copy))
             } catch VideoPreparation.Failure.tooLarge {
@@ -31,8 +28,36 @@ enum VideoPreparation {
         case exportUnavailable, unreadable, tooLarge
     }
 
+    /// A copy in a folder of its own, for a file whose owner takes it back. End with `remove`.
+    nonisolated static func temporaryCopy(of file: URL) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let copy = directory.appendingPathComponent(file.lastPathComponent)
+        do {
+            try FileManager.default.copyItem(at: file, to: copy)
+        } catch {
+            remove(copy)
+            throw error
+        }
+        return copy
+    }
+
+    nonisolated static func remove(_ temporaryCopy: URL) {
+        try? FileManager.default.removeItem(at: temporaryCopy.deletingLastPathComponent())
+    }
+
     static func prepare(_ input: URL) async throws -> Data {
-        try await prepare(input, maxBytes: ConversationModel.maxFileBytes, export: exportMP4)
+        try await prepare(input, maxBytes: ImagePreparation.maxBytes, export: exportMP4)
+    }
+
+    /// A small picture of how the video starts, or `nil` when this phone cannot draw one.
+    static func preview(of file: URL) async -> Data? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 156, height: 156)
+        guard let frame = try? await generator.image(at: .zero).image else { return nil }
+        return UIImage(cgImage: frame).jpegData(compressionQuality: 0.7)
     }
 
     /// Both presets encode H.264. Check the disk size before bringing an export into memory.

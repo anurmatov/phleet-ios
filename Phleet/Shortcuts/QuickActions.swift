@@ -21,7 +21,7 @@ struct QuickActions {
         case agentUnavailable
         /// Longer than the server takes in one message.
         case tooLong
-        /// This server has images switched off. Nothing was sent.
+        /// This server has attachments switched off. Nothing was sent.
         case imagesUnsupported
         /// An original GIF exceeds the limit for one attachment.
         case gifTooLarge
@@ -307,18 +307,38 @@ struct QuickActions {
         }
     }
 
+    /// One attachment as the server is told of it.
+    private struct Upload {
+        let kind: String
+        let contentType: String
+        let fileName: String
+        let data: Data
+
+        static func image(_ data: Data) -> Upload {
+            ImagePreparation.isGIF(data)
+                ? Upload(kind: "image", contentType: "image/gif", fileName: "image.gif", data: data)
+                : Upload(kind: "image", contentType: "image/jpeg", fileName: "image.jpg", data: data)
+        }
+
+        /// A file with a video's name, as the thread's own composer sends one.
+        static func video(_ data: Data) -> Upload {
+            Upload(kind: "file", contentType: "application/octet-stream", fileName: "video.mp4", data: data)
+        }
+    }
+
     /// Sends one message to one agent's thread — the same thread the app and the dashboard open.
     ///
     /// One attempt. A send that does not complete is reported as not known to have been sent,
     /// and is not tried again here: trying again under new identifiers is how one message
     /// becomes two turns, and a shortcut has no screen on which to show the first.
     ///
-    /// `images` are prepared JPEGs or unmodified GIFs. Each goes up to a slot reserved for it before
-    /// the message that names it, as the thread's own screen does it; one that does not go up
-    /// sends nothing.
+    /// `images` are prepared JPEGs or unmodified GIFs, `videos` prepared MP4s. Each goes up to a slot
+    /// reserved for it before the message that names it, as the thread's own screen does it; one
+    /// that does not go up sends nothing.
     func send(
         _ text: String,
         images: [Data] = [],
+        videos: [Data] = [],
         toAgentNamed agentName: String,
         expectedSignIn: DeviceCredential? = nil
     ) async throws {
@@ -344,19 +364,17 @@ struct QuickActions {
             )
 
             var attachments: [SubmissionAttachmentRef] = []
-            for image in images {
-                let gif = ImagePreparation.isGIF(image)
-                let contentType = gif ? "image/gif" : "image/jpeg"
+            for upload in images.map(Upload.image) + videos.map(Upload.video) {
                 let reservation = try await chatAPI.reserveAttachment(
                     origin: session.origin,
                     accessToken: session.token,
                     conversationId: conversation.conversationId,
                     body: ReserveAttachmentBody(
-                        kind: "image",
-                        contentType: contentType,
-                        byteSize: image.count,
-                        sha256: ImagePreparation.sha256Hex(image),
-                        fileName: gif ? "image.gif" : "image.jpg"
+                        kind: upload.kind,
+                        contentType: upload.contentType,
+                        byteSize: upload.data.count,
+                        sha256: ImagePreparation.sha256Hex(upload.data),
+                        fileName: upload.fileName
                     )
                 )
                 // The reservation's own token, used once, and never the sign-in.
@@ -364,10 +382,12 @@ struct QuickActions {
                     origin: session.origin,
                     uploadToken: reservation.uploadToken,
                     attachmentId: reservation.attachmentId,
-                    contentType: contentType,
-                    data: image
+                    contentType: upload.contentType,
+                    data: upload.data
                 )
-                attachments.append(SubmissionAttachmentRef(attachmentId: reservation.attachmentId))
+                attachments.append(
+                    SubmissionAttachmentRef(attachmentId: reservation.attachmentId, kind: upload.kind)
+                )
             }
 
             _ = try await chatAPI.submit(
@@ -383,7 +403,7 @@ struct QuickActions {
                 )
             )
         } catch FleetAPIError.unexpectedStatus(let status)
-            where !images.isEmpty && (status == 404 || status == 405) {
+            where !(images.isEmpty && videos.isEmpty) && (status == 404 || status == 405) {
             // The attachment routes are not there at all: how a server with images off says so.
             throw Failure.imagesUnsupported
         } catch FleetAPIError.refused(.unsupportedAttachments, _, _) {

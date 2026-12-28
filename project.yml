@@ -39,8 +39,9 @@ targets:
           - "Info.plist"
           - "Phleet.entitlements"
           - "PrivacyInfo.xcprivacy"
-      # Compile the provider loader into the app so app-hosted tests exercise the same code.
+      # Compile the provider loader and the sheet into the app so app-hosted tests exercise the same code.
       - path: PhleetShare/SharedItems.swift
+      - path: PhleetShare/ShareView.swift
       - path: Phleet/PrivacyInfo.xcprivacy
         buildPhase: resources
     # Both extensions are embedded in the app. XcodeGen adds the embed phase for an
@@ -113,7 +114,7 @@ targets:
         SKIP_INSTALL: "YES"
         APPLICATION_EXTENSION_API_ONLY: "YES"
 
-  # The share sheet: text, a web address or images from another app, sent to an agent.
+  # The share sheet: text, a web address, images or videos from another app, sent to an agent.
   # The same shared files as the widget, plus the sheet's own model.
   PhleetShare:
     type: app-extension
@@ -132,6 +133,8 @@ targets:
       - path: Phleet/Avatars/AvatarView.swift
       - path: Phleet/Credentials/AccessTokenHolder.swift
       - path: Phleet/Support/AccessibilityIdentifier.swift
+      - path: Phleet/Control/ListSearch.swift
+      - path: Phleet/Conversation/VideoPreparation.swift
       - path: Phleet/Shortcuts/QuickActions.swift
       - path: Phleet/Credentials/CredentialStore.swift
       - path: Phleet/Credentials/DeviceCredential.swift

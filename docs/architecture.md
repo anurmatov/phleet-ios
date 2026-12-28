@@ -396,12 +396,23 @@ when the fleet was read. "Not signed in" and "did not answer" are their own stat
 own words and symbols, because a zero drawn for either would be read as nothing waiting. The
 widget gallery shows a fixed example and never signs in.
 
-**The share sheet** takes text, one web address and up to four images. An address is kept only
-when it is `http` or `https`: a file address names something on the phone the agent cannot read.
-An image is re-encoded exactly as the thread's own picker does it. It sends once, into the same
-thread the app shows (`ChatThread.externalRef`), says that it sent, and closes; the reply
-arrives in the app. A shared image that could not be read, or was one too many, is counted and
-said rather than dropped.
+**The share sheet** takes text, web addresses and up to four images and videos together. An
+address is kept only when it is `http` or `https`: a file address names something on the phone the
+agent cannot read. An image or a video is prepared exactly as the thread's own picker does it, and
+a Live Photo goes as its image. It sends once, into the same thread the app shows
+(`ChatThread.externalRef`), says that it sent, and closes; the reply arrives in the app. Anything
+shared that could not be read, or was one too many, is counted and said rather than dropped, and so
+is a video that stays over the server's 8 MB. One row says who the message goes to and opens a list
+with a search, so the message stays on screen however many agents there are.
+
+When Phleet is offered is a predicate in `PhleetShare/Info.plist`: at least one thing it can take,
+and at most four images, four movies and four files in one shared item. An attachment that is two
+things at once, as a Live Photo is, counts as both. Something else shared along with them does not
+hide Phleet. `ShareActivationRuleTests` evaluates the rule from the built extension.
+
+The system ends an extension at about 120 MB and says nothing. So a shared photo is read from its
+file, mapped rather than loaded, and decoded at the size it is sent; a video is exported from a
+file to a file.
 
 ### A setup code shows the address and never connects
 

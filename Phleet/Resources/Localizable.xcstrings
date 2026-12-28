@@ -2043,6 +2043,18 @@
         }
       }
     },
+    "a11y.share.recipient" : {
+      "comment" : "Spoken label for the share sheet's row that says who the message goes to.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To"
+          }
+        }
+      }
+    },
     "a11y.share.send" : {
       "comment" : "Spoken label for the share sheet's send button.",
       "extractionState" : "manual",
@@ -8022,14 +8034,38 @@
         }
       }
     },
-    "share.agents.title" : {
-      "comment" : "Share sheet: header above the agents to choose from.",
+    "share.agents.choose" : {
+      "comment" : "Share sheet: shown in place of the recipient while none is chosen, and the title of the list to choose from.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To"
+            "value" : "Choose agent"
+          }
+        }
+      }
+    },
+    "share.agents.search" : {
+      "comment" : "Share sheet: prompt in the search field above the agents.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search agents"
+          }
+        }
+      }
+    },
+    "share.agents.title" : {
+      "comment" : "Share sheet: before the agent the message goes to.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To:"
           }
         }
       }
@@ -8059,13 +8095,13 @@
       }
     },
     "share.images.skipped" : {
-      "comment" : "Share sheet: shown when a shared image was left out.",
+      "comment" : "Share sheet: shown when a shared photo, video or file was left out.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Some of what was shared could not be attached: a message carries at most four images, and each has to be one this phone can read."
+            "value" : "Some of what was shared could not be attached: a message carries at most four photos or videos, and each has to be one this phone can read."
           }
         }
       }
@@ -8102,6 +8138,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No agent has chat turned on. It is turned on per agent in the dashboard."
+          }
+        }
+      }
+    },
+    "share.preparing" : {
+      "comment" : "Share sheet: shown while shared photos and videos are being read.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing attachments…"
           }
         }
       }
@@ -8162,6 +8210,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Send to an agent"
+          }
+        }
+      }
+    },
+    "share.video.tooLarge" : {
+      "comment" : "Share sheet: shown when a shared video stays over the size limit after being made smaller.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That video is over 8 MB even after being made smaller, and 8 MB is the most this server takes. Share a shorter clip."
+          }
+        }
+      }
+    },
+    "share.videos" : {
+      "comment" : "Share sheet: follows the number of videos that will be sent.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "videos attached"
           }
         }
       }
@@ -8251,13 +8323,13 @@
       }
     },
     "shortcut.failure.imagesUnsupported" : {
-      "comment" : "Said when images were to be sent and the server takes none.",
+      "comment" : "Said when images or videos were to be sent and the server takes none.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This fleet has images switched off, so nothing was sent."
+            "value" : "This fleet has attachments switched off, so nothing was sent."
           }
         }
       }

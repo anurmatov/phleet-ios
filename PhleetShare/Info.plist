@@ -28,16 +28,26 @@
 				<string>INSendMessageIntent</string>
 			</array>
 			<key>NSExtensionActivationRule</key>
-			<dict>
-				<key>NSExtensionActivationSupportsText</key>
-				<true/>
-				<key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
-				<integer>1</integer>
-				<key>NSExtensionActivationSupportsFileWithMaxCount</key>
-				<integer>4</integer>
-				<key>NSExtensionActivationSupportsImageWithMaxCount</key>
-				<integer>4</integer>
-			</dict>
+			<string>SUBQUERY(extensionItems, $item,
+    SUBQUERY($item.attachments, $attachment,
+        ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image"
+        OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.movie"
+        OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url"
+        OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url"
+        OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text"
+    ).@count &gt; 0
+).@count &gt; 0
+AND SUBQUERY(extensionItems, $item,
+    SUBQUERY($item.attachments, $attachment,
+        ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image"
+    ).@count &gt; 4
+    OR SUBQUERY($item.attachments, $attachment,
+        ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.movie"
+    ).@count &gt; 4
+    OR SUBQUERY($item.attachments, $attachment,
+        ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url"
+    ).@count &gt; 4
+).@count == 0</string>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.share-services</string>
