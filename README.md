@@ -26,7 +26,7 @@ See the [phone setup guide](https://phleet.org/docs/phone-setup-code.html) for H
 - **Voice:** Dictate a draft or listen to an agent reply when your server supports those features.
 - **Push notifications:** Opt in for alerts about chat replies, pending decisions, workflow failures, and agents going down, when enabled on your server.
 - **Widgets:** See pending decisions and agent health on the Home Screen or Lock Screen. Add a configurable agent card on the Home Screen when your server provides cards.
-- **Share and Shortcuts:** Send text, links, or photos to an agent from the iOS share sheet. Use Shortcuts to check fleet status or ask an agent a question.
+- **Share and Shortcuts:** Send text, links, photos, or videos to an agent from the iOS share sheet. Use Shortcuts to check fleet status or ask an agent a question.
 
 Some features depend on your server version and configuration.
 

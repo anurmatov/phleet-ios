@@ -3,11 +3,14 @@ import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 
-/// Reads what another app handed over: text, a web address, images.
+/// Reads what another app handed over: text, a web address, images, videos.
 ///
 /// Whatever arrives is someone else's data and is treated as such. An address is kept only when
-/// it opens a web page; image preparation belongs to `ShareModel`; anything
+/// it opens a web page; preparing an image or a video belongs to `ShareModel`; anything
 /// else is left where it was.
+///
+/// The extension is ended by the system at about 120 MB, without a word. So nothing here holds a
+/// large file in memory or decodes a picture whole when there is another way.
 enum SharedItems {
 
     @MainActor
@@ -18,10 +21,13 @@ enum SharedItems {
 
     @MainActor
     static func load(providers: [NSItemProvider], into model: ShareModel) async {
+        model.isPreparing = true
+        defer { model.isPreparing = false }
         var texts: [String] = []
         for provider in providers {
+            // A Live Photo has an image and a movie. It goes as the image, once.
             if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                if model.images.count == ShareModel.maxImages {
+                if model.isFull {
                     model.add(image: Data())
                 } else {
                     var image = await imageData(from: provider)
@@ -34,9 +40,13 @@ enum SharedItems {
                     }
                     model.add(image: image ?? Data())
                 }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
+                await addVideo(from: provider, to: model)
             } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                if let image = await fileImageData(from: provider, read: model.images.count < ShareModel.maxImages) {
+                if let image = await fileImageData(from: provider, read: !model.isFull) {
                     model.add(image: image)
+                } else {
+                    await addVideo(from: provider, to: model)
                 }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                 if let url = await url(from: provider), isWebAddress(url) {
@@ -72,14 +82,8 @@ enum SharedItems {
             return !isGIF && isImage(data)
         }
 
+        // The file first, because its bytes stay on disk. The item last: it can be a decoded image.
         for identifier in identifiers {
-            let item: Data? = await withCheckedContinuation { continuation in
-                provider.loadItem(forTypeIdentifier: identifier, options: nil) { @Sendable item, _ in
-                    continuation.resume(returning: imageBytes(from: item, allowImageObject: !isGIF))
-                }
-            }
-            if let item, accepts(item) { return item }
-
             let file: Data? = await withCheckedContinuation { continuation in
                 _ = provider.loadFileRepresentation(forTypeIdentifier: identifier) { @Sendable url, _ in
                     // The provider can remove its temporary copy as soon as this callback returns.
@@ -94,18 +98,69 @@ enum SharedItems {
                 }
             }
             if let data, accepts(data) { return data }
+
+            let item: Data? = await withCheckedContinuation { continuation in
+                provider.loadItem(forTypeIdentifier: identifier, options: nil) { @Sendable item, _ in
+                    continuation.resume(returning: imageBytes(from: item, allowImageObject: !isGIF))
+                }
+            }
+            if let item, accepts(item) { return item }
         }
         return nil
+    }
+
+    @MainActor
+    private static func addVideo(from provider: NSItemProvider, to model: ShareModel) async {
+        guard !model.isFull, let copy = await movieCopy(from: provider) else {
+            await model.add(video: nil)
+            return
+        }
+        await model.add(video: copy)
+        VideoPreparation.remove(copy)
+    }
+
+    /// The shared movie in a file of our own, whether it came as a movie or as a file's address.
+    /// `nil` when it is neither, or cannot be read.
+    @MainActor
+    private static func movieCopy(from provider: NSItemProvider) async -> URL? {
+        let movie: URL? = await withCheckedContinuation { continuation in
+            guard provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) else {
+                continuation.resume(returning: nil)
+                return
+            }
+            _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { @Sendable url, _ in
+                // The provider can remove its temporary copy as soon as this callback returns.
+                continuation.resume(returning: url.flatMap { try? VideoPreparation.temporaryCopy(of: $0) })
+            }
+        }
+        if let movie { return movie }
+
+        return await withCheckedContinuation { continuation in
+            guard provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) else {
+                continuation.resume(returning: nil)
+                return
+            }
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { @Sendable item, _ in
+                continuation.resume(returning: fileURL(from: item).flatMap { copyMovie(at: $0) })
+            }
+        }
+    }
+
+    private static func copyMovie(at url: URL) -> URL? {
+        guard url.isFileURL else { return nil }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard contentType(of: url)?.conforms(to: .movie) == true else { return nil }
+        return try? VideoPreparation.temporaryCopy(of: url)
     }
 
     @MainActor
     static func fileImageData(from provider: NSItemProvider, read: Bool = true) async -> Data? {
         await withCheckedContinuation { continuation in
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { @Sendable item, _ in
-                let url = (item as? URL) ?? (item as? Data).flatMap {
-                    URL(dataRepresentation: $0, relativeTo: nil)
-                }
-                continuation.resume(returning: url.flatMap { readFile($0, imageOnly: true, read: read) })
+                continuation.resume(
+                    returning: fileURL(from: item).flatMap { readFile($0, imageOnly: true, read: read) }
+                )
             }
         }
     }
@@ -116,9 +171,20 @@ enum SharedItems {
     }
 
     private static func imageBytes(from item: NSSecureCoding?, allowImageObject: Bool) -> Data? {
-        if allowImageObject, let image = item as? UIImage { return image.pngData() }
+        if allowImageObject, let image = item as? UIImage {
+            return ImagePreparation.scaledDown(image, maxSide: ImagePreparation.maxSide).pngData()
+        }
         if let url = item as? URL { return readFile(url) }
         return item as? Data
+    }
+
+    private static func fileURL(from item: NSSecureCoding?) -> URL? {
+        (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+    }
+
+    private static func contentType(of url: URL) -> UTType? {
+        (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType
+            ?? UTType(filenameExtension: url.pathExtension)
     }
 
     private static func readFile(_ url: URL, imageOnly: Bool = false, read: Bool = true) -> Data? {
@@ -126,14 +192,14 @@ enum SharedItems {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
-        let properties = try? url.resourceValues(forKeys: [.contentTypeKey, .isRegularFileKey])
-        if imageOnly {
-            let type = properties?.contentType ?? UTType(filenameExtension: url.pathExtension)
-            guard type?.conforms(to: .image) == true else { return nil }
-        }
+        if imageOnly, contentType(of: url)?.conforms(to: .image) != true { return nil }
         // A recognized image that is unreadable or over the count limit is still counted.
-        guard read, properties?.isRegularFile == true else { return Data() }
-        return (try? Data(contentsOf: url)) ?? Data()
+        guard read, (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
+            return Data()
+        }
+        // Mapped, so the bytes are read from the file as they are needed and take no memory of ours.
+        // They stay readable after the provider removes its copy.
+        return (try? Data(contentsOf: url, options: .mappedIfSafe)) ?? Data()
     }
 
     @MainActor

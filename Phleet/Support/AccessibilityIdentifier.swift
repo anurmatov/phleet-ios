@@ -200,6 +200,7 @@ enum AccessibilityIdentifier: String, CaseIterable {
 
     case shareCancel = "share.cancel"
     case shareSend = "share.send"
+    case shareRecipient = "share.recipient"
     case shareAgent = "share.agent"
     case shareMessage = "share.message"
     case shareImages = "share.images"

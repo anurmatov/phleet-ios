@@ -2,7 +2,7 @@ import ImageIO
 import SwiftUI
 import UIKit
 
-/// The share sheet: pick an agent, look over what will be sent, send it.
+/// The share sheet: check who it goes to, look over what will be sent, send it.
 ///
 /// One screen and one send. There is no thread here and no reply: the message goes into the
 /// agent's thread, the same one the app shows, and the answer arrives there.
@@ -15,7 +15,7 @@ struct ShareView: View {
     var body: some View {
         NavigationStack {
             Form {
-                agentsSection
+                recipientSection
                 messageSection
                 outcomeSection
             }
@@ -56,7 +56,7 @@ struct ShareView: View {
     // MARK: - Who to
 
     @ViewBuilder
-    private var agentsSection: some View {
+    private var recipientSection: some View {
         Section {
             switch model.agents {
             case .loading:
@@ -78,45 +78,37 @@ struct ShareView: View {
                     Text("share.retry")
                 }
 
-            case .loaded(let agents):
-                if agents.isEmpty {
+            case .loaded:
+                if model.listedAgents.isEmpty {
                     Text("share.noAgents")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier(AccessibilityIdentifier.shareState.identifier)
                 } else {
-                    ForEach(agents) { agent in
-                        agentRow(agent)
-                    }
+                    recipientRow
                 }
             }
-        } header: {
-            Text("share.agents.title")
         }
     }
 
-    private func agentRow(_ agent: ChatAgent) -> some View {
-        let isSelected = model.selectedAgentName == agent.agentName
-        return Button {
-            model.selectedAgentName = agent.agentName
+    /// One row however many agents there are, so the message stays on screen under it.
+    private var recipientRow: some View {
+        NavigationLink {
+            ShareRecipientPicker(model: model)
         } label: {
             HStack {
-                AvatarView(name: agent.displayName, locator: AvatarLocator(
-                    id: agent.id, kind: "agent", version: agent.avatarVersion
-                ))
-                .environment(\.avatarStore, model.avatars)
-                .accessibilityHidden(true)
-                Text(verbatim: agent.displayName)
-                    .foregroundStyle(.primary)
-                Spacer()
-                if isSelected {
-                    Image(systemName: "checkmark")
+                Text("share.agents.title")
+                    .foregroundStyle(.secondary)
+                if let agent = model.selectedAgent {
+                    ShareAgentLabel(agent: agent, avatars: model.avatars)
+                } else {
+                    Text("share.agents.choose")
                 }
             }
         }
-        .accessibilityIdentifier(AccessibilityIdentifier.shareAgent.identifier)
-        .accessibilityLabel(agent.displayName)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(AccessibilityIdentifier.shareRecipient.identifier)
+        .accessibilityLabel(AccessibilityIdentifier.shareRecipient.localizedLabel)
+        .accessibilityValue(model.selectedAgent?.displayName ?? String(localized: "share.agents.choose"))
     }
 
     // MARK: - What
@@ -132,7 +124,7 @@ struct ShareView: View {
             .accessibilityIdentifier(AccessibilityIdentifier.shareMessage.identifier)
             .accessibilityLabel(AccessibilityIdentifier.shareMessage.localizedLabel)
 
-            if !model.images.isEmpty {
+            if !model.images.isEmpty || !model.videos.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(model.images.indices, id: \.self) { index in
                         if let thumbnail = thumbnail(from: model.images[index]) {
@@ -143,21 +135,64 @@ struct ShareView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                         }
                     }
+                    ForEach(model.videos.indices, id: \.self) { index in
+                        videoChip(model.videos[index])
+                    }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: String(model.images.count) + " " + String(localized: "share.images")))
+                .accessibilityLabel(Text(verbatim: attachmentSummary))
                 .accessibilityIdentifier(AccessibilityIdentifier.shareImages.identifier)
+            }
+
+            if model.isPreparing {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("share.preparing")
+                }
+                .accessibilityElement(children: .combine)
             }
         } header: {
             Text("share.message.title")
         } footer: {
-            if model.skippedImageCount > 0 {
+            if model.skippedCount > 0 {
                 Text("share.images.skipped")
             }
             if model.skippedOversizedGIF {
                 Text(verbatim: QuickActions.Failure.gifTooLarge.localizedMessage)
             }
+            if model.skippedOversizedVideo {
+                Text("share.video.tooLarge")
+            }
         }
+    }
+
+    private func videoChip(_ video: ShareModel.Video) -> some View {
+        ZStack {
+            if let preview = video.preview, let picture = UIImage(data: preview) {
+                Image(uiImage: picture)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Color.secondary
+            }
+            Image(systemName: "play.circle.fill")
+                .font(.title2)
+                .foregroundStyle(.white)
+                .shadow(radius: 2)
+        }
+        .frame(width: 52, height: 52)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var attachmentSummary: String {
+        var parts: [String] = []
+        if !model.images.isEmpty {
+            parts.append(String(model.images.count) + " " + String(localized: "share.images"))
+        }
+        if !model.videos.isEmpty {
+            parts.append(String(model.videos.count) + " " + String(localized: "share.videos"))
+        }
+        return parts.joined(separator: ", ")
     }
 
     private func thumbnail(from data: Data) -> UIImage? {
@@ -213,5 +248,73 @@ struct ShareView: View {
                 .accessibilityIdentifier(AccessibilityIdentifier.shareState.identifier)
             }
         }
+    }
+}
+
+private struct ShareAgentLabel: View {
+    let agent: ChatAgent
+    let avatars: AvatarStore?
+
+    var body: some View {
+        HStack {
+            AvatarView(name: agent.displayName, locator: AvatarLocator(
+                id: agent.id, kind: "agent", version: agent.avatarVersion
+            ))
+            .environment(\.avatarStore, avatars)
+            .accessibilityHidden(true)
+            Text(verbatim: agent.displayName)
+                .foregroundStyle(.primary)
+        }
+    }
+}
+
+/// Every agent that takes chat, with a search. Choosing one goes back to the message.
+struct ShareRecipientPicker: View {
+
+    let model: ShareModel
+
+    @State private var query = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let agents = model.listedAgents(matching: query)
+        List(agents) { agent in
+            row(agent)
+        }
+        .overlay {
+            if agents.isEmpty {
+                ContentUnavailableView.search(text: query)
+            }
+        }
+        .searchable(
+            text: $query,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: Text("share.agents.search")
+        )
+        .navigationTitle(Text("share.agents.choose"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ agent: ChatAgent) -> some View {
+        let isSelected = model.selectedAgentName == agent.agentName
+        return Button {
+            model.selectedAgentName = agent.agentName
+            dismiss()
+        } label: {
+            HStack {
+                ShareAgentLabel(agent: agent, avatars: model.avatars)
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.tint)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        // Plain, because a list tints a button's text, and its `.primary` with it.
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(AccessibilityIdentifier.shareAgent.identifier)
+        .accessibilityLabel(agent.displayName)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

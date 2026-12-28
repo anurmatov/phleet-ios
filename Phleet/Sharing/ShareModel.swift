@@ -25,7 +25,13 @@ final class ShareModel {
         case failed(QuickActions.Failure)
     }
 
-    /// The most a message may carry. The server refuses a fifth.
+    /// A shared video as it goes up, and a small picture of it for the sheet.
+    struct Video: Equatable, Sendable {
+        let data: Data
+        let preview: Data?
+    }
+
+    /// The most a message may carry, images and videos together. The server refuses a fifth.
     nonisolated static let maxImages = 4
 
     private static let lastAgentKey = "share.lastAgentName"
@@ -33,6 +39,7 @@ final class ShareModel {
     private let preferences: UserDefaults?
     private let actions: QuickActions
     private let prepareImage: (Data) -> Data?
+    private let prepareVideo: (URL) async throws -> Data
     private let suggestedAgentName: String?
     private let suggestions: MessageSuggestions?
     private var loadedSignIn: DeviceCredential?
@@ -55,9 +62,17 @@ final class ShareModel {
     /// The shared images, ready to go up. GIFs stay in their original format.
     private(set) var images: [Data] = []
 
-    /// Shared images that could not be read as images, or were more than a message carries.
-    private(set) var skippedImageCount = 0
+    /// The shared videos, made into MP4s small enough for the server.
+    private(set) var videos: [Video] = []
+
+    /// While what was shared is still being read. A video takes a while, and a message sent before
+    /// it is ready would go without it.
+    var isPreparing = false
+
+    /// What was shared and could not be read, or was more than a message carries.
+    private(set) var skippedCount = 0
     private(set) var skippedOversizedGIF = false
+    private(set) var skippedOversizedVideo = false
 
     init(
         actions: QuickActions,
@@ -65,7 +80,8 @@ final class ShareModel {
         preferences: UserDefaults? = nil,
         suggestedAgentName: String? = nil,
         suggestions: MessageSuggestions? = nil,
-        prepareImage: @escaping (Data) -> Data? = { ImagePreparation.jpeg(from: $0) }
+        prepareImage: @escaping (Data) -> Data? = { ImagePreparation.jpeg(from: $0) },
+        prepareVideo: @escaping (URL) async throws -> Data = { try await VideoPreparation.prepare($0) }
     ) {
         self.actions = actions
         self.text = text
@@ -73,11 +89,16 @@ final class ShareModel {
         self.suggestedAgentName = suggestedAgentName
         self.suggestions = suggestions
         self.prepareImage = prepareImage
+        self.prepareVideo = prepareVideo
     }
 
     var listedAgents: [ChatAgent] {
         if case .loaded(let agents) = agents { return agents }
         return []
+    }
+
+    func listedAgents(matching query: String) -> [ChatAgent] {
+        listedAgents.filter { ListSearch.matches(fields: [$0.displayName, $0.agentName], query: query) }
     }
 
     var selectedAgent: ChatAgent? {
@@ -90,11 +111,13 @@ final class ShareModel {
 
     /// Something to send, someone to send it to, and no send already under way.
     var canSend: Bool {
-        guard selectedAgent != nil, sending != .sending else { return false }
+        guard selectedAgent != nil, sending != .sending, !isPreparing else { return false }
         if case .sent = sending { return false }
         let hasWords = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return hasWords || !images.isEmpty
+        return hasWords || !images.isEmpty || !videos.isEmpty
     }
+
+    var isFull: Bool { images.count + videos.count >= Self.maxImages }
 
     /// Reads who can be chatted with.
     func loadAgents() async {
@@ -150,11 +173,29 @@ final class ShareModel {
             skippedOversizedGIF = true
             return
         }
-        guard images.count < Self.maxImages, let prepared = gif ? data : prepareImage(data) else {
-            skippedImageCount += 1
+        guard !isFull, let prepared = gif ? data : prepareImage(data) else {
+            skippedCount += 1
             return
         }
         images.append(prepared)
+    }
+
+    /// Adds one shared video from a file, which is only read here. `nil` stands for one that could
+    /// not be read: it is counted and said, like an image.
+    func add(video file: URL?) async {
+        guard !isFull, let file else {
+            skippedCount += 1
+            return
+        }
+        do {
+            let data = try await prepareVideo(file)
+            let preview = await VideoPreparation.preview(of: file)
+            videos.append(Video(data: data, preview: preview))
+        } catch VideoPreparation.Failure.tooLarge {
+            skippedOversizedVideo = true
+        } catch {
+            skippedCount += 1
+        }
     }
 
     /// Sends once. A send that did not complete is not tried again under new identifiers: the
@@ -164,7 +205,10 @@ final class ShareModel {
         chosenAgentName = agent.agentName
         sending = .sending
         do {
-            try await actions.send(text, images: images, toAgentNamed: agent.agentName, expectedSignIn: loadedSignIn)
+            try await actions.send(
+                text, images: images, videos: videos.map(\.data),
+                toAgentNamed: agent.agentName, expectedSignIn: loadedSignIn
+            )
             if actions.isCurrent(loadedSignIn) {
                 preferences?.set(agent.agentName, forKey: Self.lastAgentKey)
                 let avatar = avatars?.data(for: AvatarLocator(id: agent.id, kind: "agent", version: agent.avatarVersion))

@@ -1,4 +1,5 @@
 import CryptoKit
+import ImageIO
 import UIKit
 
 /// Getting a picked photo into the one shape the chat service takes.
@@ -28,7 +29,7 @@ enum ImagePreparation {
 
     static func jpeg(from data: Data, maxBytes: Int = ImagePreparation.maxBytes,
                      maxSide: CGFloat = ImagePreparation.maxSide) -> Data? {
-        guard let image = UIImage(data: data) else { return nil }
+        guard let image = downsampled(data, maxSide: maxSide) else { return nil }
         let scaled = scaledDown(image, maxSide: maxSide)
 
         for quality in [0.85, 0.7, 0.5, 0.3] as [CGFloat] {
@@ -37,6 +38,19 @@ enum ImagePreparation {
             }
         }
         return nil
+    }
+
+    /// The picture read no larger than `maxSide`, upright. Decoding a 48-megapixel photo whole
+    /// takes about 190 MB, which is more than the share extension may use.
+    private static func downsampled(_ data: Data, maxSide: CGFloat) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: Int(maxSide),
+              ] as CFDictionary)
+        else { return nil }
+        return UIImage(cgImage: image)
     }
 
     /// The image drawn no larger than `maxSide` on its long side, upright, at one pixel a point.
