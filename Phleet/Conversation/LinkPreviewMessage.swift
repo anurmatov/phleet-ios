@@ -4,6 +4,7 @@ struct LinkPreviewViewport {
     static let space = "transcript-viewport"
 
     let cache: LinkPreviewCache
+    let origin: URL
     let height: CGFloat
 }
 
@@ -39,7 +40,7 @@ struct LinkPreviewMessage: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        if let viewport, let url = PreviewLink.first(in: text) {
+        if let viewport, let url = PreviewLink.first(in: text, origin: viewport.origin) {
             let request = Request(url: url, session: ObjectIdentifier(viewport.cache))
             let height = viewport.height
             VStack(alignment: .leading, spacing: 0) {
