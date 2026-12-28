@@ -22,6 +22,21 @@ final class LinkPreviewTests: XCTestCase {
         XCTAssertNil(PreviewLink.first(in: "~~~\nhttps://example.invalid/unclosed"))
     }
 
+    func testPairedChatLinksAreSkippedWithoutHidingTheNextWebLink() throws {
+        let origin = try XCTUnwrap(URL(string: "https://example.invalid"))
+        let chat = "https://example.invalid/#chat/lead/event_1"
+        let room = "https://EXAMPLE.invalid:443/#chat/room%3Adesign/item-1"
+        let story = "https://other.invalid/story"
+        XCTAssertNil(PreviewLink.first(in: chat, origin: origin))
+        XCTAssertNil(PreviewLink.first(in: "[message](\(room))", origin: origin))
+        XCTAssertEqual(PreviewLink.first(in: "\(chat) then \(story)", origin: origin)?.absoluteString, story)
+        XCTAssertEqual(PreviewLink.first(in: "See (\(chat)) then \(story)", origin: origin)?.absoluteString, story)
+        XCTAssertEqual(PreviewLink.first(in: "[message](\(room)) [story](\(story))", origin: origin)?.absoluteString, story)
+        for url in [story, "https://other.invalid/#chat/lead/event_1", "https://example.invalid/story"] {
+            XCTAssertEqual(PreviewLink.first(in: url, origin: origin)?.absoluteString, url)
+        }
+    }
+
     @MainActor
     func testConcurrentReadersAndFragmentVariantsShareOneFetch() async throws {
         let first = try XCTUnwrap(URL(string: "https://EXAMPLE.invalid:443/story#one"))

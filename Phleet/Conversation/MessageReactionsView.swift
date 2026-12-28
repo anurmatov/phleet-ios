@@ -63,6 +63,7 @@ struct AddReactionButton: View {
     let model: ConversationModel
     let eventID: String
     @State private var showsPicker = false
+    @State private var showsCustom = false
     @State private var emoji = ""
 
     private let quick = ["👍", "❤️", "😂", "🎉", "👀", "🙏"]
@@ -70,6 +71,8 @@ struct AddReactionButton: View {
     var body: some View {
         if model.canReact {
             Button {
+                showsCustom = false
+                emoji = ""
                 showsPicker = true
             } label: {
                 Image(systemName: "face.smiling")
@@ -81,26 +84,54 @@ struct AddReactionButton: View {
             .disabled(model.reactionWrites.contains(eventID))
             .accessibilityLabel("Add reaction")
             .accessibilityIdentifier("reaction.open")
-            .sheet(isPresented: $showsPicker) {
-                VStack(spacing: 16) {
-                    Text("Add reaction").font(.headline)
-                    HStack {
-                        ForEach(quick, id: \.self) { candidate in
-                            Button(candidate) { pick(candidate) }
-                                .font(.title2)
-                                .accessibilityIdentifier("reaction.pick." + candidate)
+            .popover(isPresented: $showsPicker) {
+                VStack(spacing: 8) {
+                    HStack(spacing: 0) {
+                        ViewThatFits(in: .horizontal) {
+                            quickButtons
+                            ScrollView(.horizontal) { quickButtons }
+                        }
+                        Button {
+                            showsCustom.toggle()
+                        } label: {
+                            Image(systemName: "plus.circle")
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Use the emoji keyboard")
+                        .accessibilityIdentifier("reaction.custom")
+                    }
+                    .font(.title2)
+                    .buttonStyle(.plain)
+                    if showsCustom {
+                        HStack {
+                            TextField("Use the emoji keyboard", text: $emoji)
+                                .textFieldStyle(.roundedBorder)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .onSubmit { pick(emoji) }
+                            Button("Add") { pick(emoji) }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(emoji.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
                     }
-                    TextField("Use the emoji keyboard", text: $emoji)
-                        .textFieldStyle(.roundedBorder)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onSubmit { pick(emoji) }
-                    Button("Add") { pick(emoji) }
-                        .disabled(emoji.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding()
-                .presentationDetents([.medium])
+                .disabled(model.reactionWrites.contains(eventID))
+                .padding(8)
+                .presentationCompactAdaptation(.popover)
+            }
+        }
+    }
+
+    private var quickButtons: some View {
+        HStack(spacing: 0) {
+            ForEach(quick, id: \.self) { candidate in
+                Button { pick(candidate) } label: {
+                    Text(verbatim: candidate)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("reaction.pick." + candidate)
             }
         }
     }

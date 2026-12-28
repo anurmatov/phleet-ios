@@ -203,7 +203,7 @@ struct ConversationTranscriptView: View {
         }
         .coordinateSpace(name: LinkPreviewViewport.space)
         .environment(\.linkPreviewViewport, appEnvironment.linkPreviews.map {
-            LinkPreviewViewport(cache: $0, height: viewportHeight)
+            LinkPreviewViewport(cache: $0, origin: model.origin, height: viewportHeight)
         })
         .scrollDismissesKeyboard(.interactively)
         // Covers the area below short content, so an early thread with two messages in it

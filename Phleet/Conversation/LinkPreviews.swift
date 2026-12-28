@@ -3,17 +3,21 @@ import Foundation
 enum PreviewLink {
     private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
-    static func first(in text: String) -> URL? {
+    static func first(in text: String, origin: URL? = nil) -> URL? {
         guard text.range(of: "http", options: .caseInsensitive) != nil else { return nil }
         for segment in ReplyMarkdown.segments(of: text) {
             guard case .prose(let prose) = segment else { continue }
             let parsed = ReplyMarkdown.inline(prose)
             for run in parsed.runs where run.inlinePresentationIntent?.contains(.code) != true {
-                if let link = run.link, isWebURL(link) { return link }
+                if let link = run.link {
+                    if ChatMessageLink.parse(link, origin: origin) != nil { continue }
+                    if isWebURL(link) { return link }
+                }
                 let words = String(parsed[run.range].characters)
                 let matches = detector?.matches(in: words, range: NSRange(words.startIndex..., in: words)) ?? []
                 for match in matches {
-                    guard let range = Range(match.range, in: words), let link = match.url, isWebURL(link) else {
+                    guard let range = Range(match.range, in: words), let link = match.url,
+                          isWebURL(link), ChatMessageLink.parse(link, origin: origin) == nil else {
                         continue
                     }
                     let literal = words[range].lowercased()
