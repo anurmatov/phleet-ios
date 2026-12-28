@@ -24,6 +24,52 @@ struct TranscriptEventTarget: ViewModifier {
     }
 }
 
+/// Keep folded tools together, but give each interim message its own scroll target.
+func activityRuns(_ steps: [ConversationActivityStep]) -> [ArraySlice<ConversationActivityStep>] {
+    var runs: [ArraySlice<ConversationActivityStep>] = []
+    var start = steps.startIndex
+    for index in steps.indices {
+        guard case .message = steps[index] else { continue }
+        if start < index { runs.append(steps[start..<index]) }
+        runs.append(steps[index...index])
+        start = index + 1
+    }
+    if start < steps.endIndex { runs.append(steps[start...]) }
+    return runs
+}
+
+private struct ToolChipFlow: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(subviews, width: proposal.width == .infinity ? nil : proposal.width)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        _ = arrange(subviews, width: bounds.width, origin: bounds.origin)
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat?, origin: CGPoint? = nil) -> CGSize {
+        let gap: CGFloat = 6
+        let offer = ProposedViewSize(width: width, height: nil)
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var size = CGSize.zero
+        for chip in subviews {
+            let measured = chip.sizeThatFits(offer)
+            if let width, x > 0, x + measured.width > width {
+                x = 0
+                y = size.height + gap
+            }
+            if let origin {
+                chip.place(at: CGPoint(x: origin.x + x, y: origin.y + y), anchor: .topLeading, proposal: offer)
+            }
+            size.width = max(size.width, x + measured.width)
+            size.height = max(size.height, y + measured.height)
+            x += measured.width + gap
+        }
+        return CGSize(width: width ?? size.width, height: size.height)
+    }
+}
+
 /// One submission and its answer: an accessibility **container** holding addressable parts.
 ///
 /// It was one merged element until #9. `.accessibilityElement(children: .ignore)` collapses the
@@ -336,18 +382,28 @@ struct TranscriptEntryView: View {
                 : AccessibilityIdentifier.conversationTrail.identifier)
         } detail: {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(record.activitySteps) { step in
-                    switch step {
-                    case .tool(_, let name, let count):
-                        Label(count == 1 ? name : "\(name) ×\(count)", systemImage: "wrench")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                    case .message(let said):
+                ForEach(activityRuns(record.activitySteps), id: \.startIndex) { run in
+                    if case .message(let said) = run.first {
                         interimView(said)
                             .modifier(TranscriptEventTarget(eventID: said.id, highlighted: highlightedEventID))
+                    } else {
+                        ToolChipFlow {
+                            ForEach(run) { step in
+                                if case .tool(_, let name, let count) = step {
+                                    Label(count == 1 ? name : "\(name) ×\(count)", systemImage: "wrench")
+                                        .font(.caption.monospaced())
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(.quaternary, in: Capsule())
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
