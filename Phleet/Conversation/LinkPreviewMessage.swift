@@ -42,18 +42,19 @@ struct LinkPreviewMessage: ViewModifier {
     func body(content: Content) -> some View {
         if let viewport, let url = PreviewLink.first(in: text, origin: viewport.origin) {
             let request = Request(url: url, session: ObjectIdentifier(viewport.cache))
+            let cached = viewport.cache.cached(url)
             let height = viewport.height
             VStack(alignment: .leading, spacing: 0) {
                 content.onGeometryChange(for: Bool.self) { geometry in
                     let frame = geometry.frame(in: .named(LinkPreviewViewport.space))
                     return frame.maxY > 0 && frame.minY < height
                 } action: { visible = $0 }
-                if let result, result.0 == request, let preview = result.1 {
+                if let preview = cached?.preview ?? (result?.0 == request ? result?.1 : nil) {
                     card(preview, url: url).padding(.top, 6)
                 }
             }
             .task(id: visible ? request : nil) {
-                guard visible, result?.0 != request else { return }
+                guard visible, cached == nil, result?.0 != request else { return }
                 let preview = await viewport.cache.load(url)
                 guard !Task.isCancelled else { return }
                 result = (request, preview)

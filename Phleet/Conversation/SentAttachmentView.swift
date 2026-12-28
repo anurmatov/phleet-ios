@@ -13,7 +13,7 @@ struct SentAttachmentView: View {
     let images: AttachmentImages?
 
     @State private var attempt = 0
-    @State private var picture: UIImage?
+    @State private var picture: (pixels: Int, image: UIImage)?
     @State private var gif: Data?
     @State private var showsGIF = false
     @State private var file: AttachmentPreviewFile?
@@ -27,11 +27,22 @@ struct SentAttachmentView: View {
 
     private var state: AttachmentImages.State? { images?.state(for: attachment.id) }
 
+    private var pixels: Int { Int((maxSide * max(displayScale, 1)).rounded(.up)) }
+
+    private var thumbnail: UIImage? {
+        guard attachment.isImage, state != .gone else { return nil }
+        if let picture, picture.pixels == pixels { return picture.image }
+        return images?.thumbnail(for: attachment.id, pixels: pixels)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let gif {
-                if !showsGIF { GIFView(data: gif, maxSide: maxSide) { showsGIF = true } }
-            } else if let picture {
+                if !showsGIF {
+                    GIFView(data: gif, maxSide: maxSide) { showsGIF = true }
+                        .frame(minHeight: maxSide)
+                }
+            } else if let picture = thumbnail {
                 Button(action: openImage) {
                     Image(uiImage: picture)
                         .resizable()
@@ -40,8 +51,15 @@ struct SentAttachmentView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
                 .buttonStyle(.plain)
+                .frame(height: maxSide)
                 .accessibilityIdentifier(AccessibilityIdentifier.conversationSentImage.identifier)
                 .accessibilityLabel(AccessibilityIdentifier.conversationSentImage.localizedLabel)
+            } else if attachment.isImage, images != nil, state != .gone, state != .failed, !preparationFailed {
+                ProgressView()
+                    .accessibilityLabel("conversation.attachment.loading")
+                    .accessibilityIdentifier(AccessibilityIdentifier.conversationAttachmentLoad.identifier)
+                    .frame(maxWidth: maxSide)
+                    .frame(height: maxSide)
             } else {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
@@ -76,7 +94,7 @@ struct SentAttachmentView: View {
                     .font(.footnote)
                     .accessibilityIdentifier(AccessibilityIdentifier.conversationAttachmentUnavailable.identifier)
                     .accessibilityLabel(AccessibilityIdentifier.conversationAttachmentUnavailable.localizedLabel)
-            } else if state == .loading {
+            } else if state == .loading, !attachment.isImage {
                 ProgressView("conversation.attachment.loading")
                     .font(.footnote)
                     .accessibilityIdentifier(AccessibilityIdentifier.conversationAttachmentLoad.identifier)
@@ -128,8 +146,12 @@ struct SentAttachmentView: View {
                 }
             }
         }
-        .task(id: attempt) {
-            guard attachment.isImage || attempt > 0, let images, file == nil else { return }
+        .task(id: [attempt, pixels]) {
+            guard attachment.isImage || (attempt > 0 && file == nil), let images else { return }
+            if !openOriginal, let cached = thumbnail {
+                if picture?.pixels != pixels { picture = (pixels, cached) }
+                return
+            }
             await images.load(attachment.id)
             if !Task.isCancelled { prepare() }
         }
@@ -182,10 +204,12 @@ struct SentAttachmentView: View {
             return
         }
         if attachment.isImage {
-            if picture == nil {
+            if thumbnail == nil {
                 if let full = UIImage(data: data) {
-                    let side = maxSide * max(displayScale, 1)
-                    picture = full.preparingThumbnail(of: Self.fitting(full.size, within: side)) ?? full
+                    let size = Self.fitting(full.size, within: CGFloat(pixels))
+                    let image = full.preparingThumbnail(of: size) ?? full
+                    images?.storeThumbnail(image, for: attachment.id, pixels: pixels)
+                    picture = (pixels, image)
                 } else {
                     preparationFailed = true
                 }

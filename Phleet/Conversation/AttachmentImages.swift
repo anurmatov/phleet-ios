@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// The bytes of the attachments in one thread, read when a row that shows one comes on screen.
 ///
@@ -24,14 +25,31 @@ final class AttachmentImages {
     private static let byteBudget = 24 * 1024 * 1024
     private static let maxAttachmentBytes = 8 * 1024 * 1024
 
+    // A decoded thumbnail can outlive the original bytes. Opening it reloads those on demand.
+    private let thumbnails: NSCache<NSString, UIImage>
     private let fetch: (String) async throws -> Data
 
     private(set) var states: [String: State] = [:]
     private var order: [String] = []
     private var expired: Set<String> = []
 
-    init(fetch: @escaping (String) async throws -> Data) {
+    init(thumbnails: NSCache<NSString, UIImage> = NSCache(), fetch: @escaping (String) async throws -> Data) {
+        self.thumbnails = thumbnails
         self.fetch = fetch
+        thumbnails.countLimit = Self.limit
+        thumbnails.totalCostLimit = Self.byteBudget
+    }
+
+    func thumbnail(for id: String, pixels: Int) -> UIImage? {
+        guard !expired.contains(id) else { return nil }
+        return thumbnails.object(forKey: "\(pixels):\(id)" as NSString)
+    }
+
+    func storeThumbnail(_ image: UIImage, for id: String, pixels: Int) {
+        guard !expired.contains(id), let cg = image.cgImage else { return }
+        let cost = cg.bytesPerRow * cg.height
+        guard cost <= Self.byteBudget else { return }
+        thumbnails.setObject(image, forKey: "\(pixels):\(id)" as NSString, cost: cost)
     }
 
     func state(for attachmentId: String) -> State? {

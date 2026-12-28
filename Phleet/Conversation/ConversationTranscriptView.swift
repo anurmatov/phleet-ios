@@ -18,11 +18,14 @@ struct ConversationTranscriptView: View {
     @FocusState.Binding var composerFocused: Bool
 
     @State private var followsBottom = true
-    @State private var readerIsScrolling = false
-    @State private var transcriptFrame: CGRect?
-    @State private var measuredViewportHeight: CGFloat?
-    /// This view asked for the tail, and the next change of the frame may be that.
-    @State private var askedForTail = false
+    // Geometry samples are inputs to the next scroll decision, not to rendering.
+    private final class ScrollMetrics {
+        var readerIsScrolling = false
+        var transcriptFrame: CGRect?
+        var measuredViewportHeight: CGFloat?
+        var askedForTail = false
+    }
+    @State private var metrics = ScrollMetrics()
     @State private var days = TranscriptDays()
     private static let bottomAnchor = "transcript-bottom"
 
@@ -39,7 +42,7 @@ struct ConversationTranscriptView: View {
                         }
                     }
                     .onChange(of: model.searchScrollRevision) { _, revision in
-                        followsBottom = model.scrollTargetEventID == nil
+                        setFollowing(model.scrollTargetEventID == nil)
                         if let eventID = model.scrollTargetEventID {
                             Task { @MainActor in
                                 // The target may have been inside a closed disclosure.
@@ -173,20 +176,20 @@ struct ConversationTranscriptView: View {
                 geometry.frame(in: .named(LinkPreviewViewport.space))
             } action: { new in
                 guard model.canFollowLive else { return }
-                let old = transcriptFrame ?? new
-                let resized = measuredViewportHeight != viewportHeight
-                transcriptFrame = new
-                measuredViewportHeight = viewportHeight
-                let asked = askedForTail
-                askedForTail = false
+                let old = metrics.transcriptFrame ?? new
+                let resized = metrics.measuredViewportHeight != viewportHeight
+                metrics.transcriptFrame = new
+                metrics.measuredViewportHeight = viewportHeight
+                let asked = metrics.askedForTail
+                metrics.askedForTail = false
                 let scrolling: Bool?
-                if #available(iOS 18, *) { scrolling = readerIsScrolling } else { scrolling = nil }
+                if #available(iOS 18, *) { scrolling = metrics.readerIsScrolling } else { scrolling = nil }
                 switch Self.tailChange(from: old, to: new, viewportHeight: viewportHeight,
                                        resized: resized, askedForTail: asked, readerIsScrolling: scrolling) {
                 case .reached:
-                    followsBottom = true
+                    setFollowing(true)
                 case .left:
-                    followsBottom = false
+                    setFollowing(false)
                 case .fellBehind where followsBottom:
                     // The reply (or resized viewport) is now laid out. A change to the
                     // transcript model can precede layout, when the tail is still too high.
@@ -217,7 +220,7 @@ struct ConversationTranscriptView: View {
                 // A prepend is a size change, not a request to reapply the initial anchor.
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .onScrollPhaseChange { oldPhase, phase, context in
-                    readerIsScrolling = phase == .interacting || phase == .decelerating
+                    metrics.readerIsScrolling = phase == .interacting || phase == .decelerating
                     // Do not fight momentum by restoring an anchor while the drag is settling.
                     if phase == .idle, oldPhase == .interacting || oldPhase == .decelerating,
                        !followsBottom, model.detachedHistory == nil, model.highlightedEventID == nil,
@@ -230,8 +233,12 @@ struct ConversationTranscriptView: View {
         }
     }
 
+    private func setFollowing(_ next: Bool) {
+        if followsBottom != next { followsBottom = next }
+    }
+
     private func showTail(_ proxy: ScrollViewProxy) {
-        askedForTail = true
+        metrics.askedForTail = true
         proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
     }
 
@@ -378,15 +385,22 @@ struct DayHeader: View {
             .accessibilityIdentifier(AccessibilityIdentifier.conversationDay.identifier)
     }
 
+    @MainActor private static var formatters: [Bool: (calendar: Calendar, formatter: DateFormatter)] = [:]
+
     /// Today, Yesterday, or the date, as the system writes them in the person's own language.
+    @MainActor
     static func title(for day: Date, relativeTo now: Date, calendar: Calendar = .current) -> String {
+        let relative = calendar.isDate(day, inSameDayAs: now)
+            || calendar.isDate(day, inSameDayAs: calendar.date(byAdding: .day, value: -1, to: now) ?? now)
+        if let cached = formatters[relative], cached.calendar == calendar {
+            return cached.formatter.string(from: day)
+        }
         let formatter = DateFormatter()
         formatter.calendar = calendar
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
-        // "Today" and "Yesterday" for those two days; the date for every other.
-        formatter.doesRelativeDateFormatting = calendar.isDate(day, inSameDayAs: now)
-            || calendar.isDate(day, inSameDayAs: calendar.date(byAdding: .day, value: -1, to: now) ?? now)
+        formatter.doesRelativeDateFormatting = relative
+        formatters[relative] = (calendar, formatter)
         return formatter.string(from: day)
     }
 }
