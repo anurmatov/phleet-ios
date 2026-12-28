@@ -92,6 +92,44 @@ final class CatchUpTests: XCTestCase {
         )
     }
 
+    func testPermalinkWaitsForOpenAndUsesDetachedHistoryOnlyForMissingEvents() async {
+        let api = FakeFleetAPI()
+        let live = TestEvent.text("recent", seq: 900, text: "Live")
+        let old = TestEvent.text("old", seq: 40, text: "Older")
+        api.openResults = [.success(open(nextSeq: 901))]
+        api.historyResults = [.success(page(events: [live], nextAfterSeq: 900))]
+        let model = makeModel(api: api, stream: FakeConversationStream(scripts: [closingScript(nextSeq: 901)]))
+        model.pendingMessageID = live.eventId
+        model.openPendingMessage()
+        XCTAssertEqual(model.pendingMessageID, live.eventId)
+        _ = await model.runOnce()
+        model.openPendingMessage()
+        await model.searchTask?.value
+        XCTAssertEqual(model.highlightedEventID, live.eventId)
+        XCTAssertNil(model.pendingMessageID)
+        XCTAssertNil(model.detachedHistory)
+
+        api.onEventWindow = { id in
+            XCTAssertEqual(id, old.eventId)
+            return CatchUpResponse(events: [old], nextAfterSeq: 40, hasMore: false, hasOlder: true, hasNewer: true)
+        }
+        model.pendingMessageID = old.eventId
+        model.openPendingMessage()
+        await model.searchTask?.value
+        XCTAssertEqual(model.highlightedEventID, old.eventId)
+        XCTAssertEqual(model.detachedHistory?.hasNewer, true)
+        XCTAssertEqual(model.lastAppliedSeq, 900)
+
+        api.onEventWindow = nil
+        model.pendingMessageID = "expired"
+        model.openPendingMessage()
+        await model.searchTask?.value
+        XCTAssertTrue(model.messageUnavailable)
+        XCTAssertTrue(model.displayedTranscript.containsSearchEvent(old.eventId))
+        model.jumpToLatest()
+        XCTAssertTrue(model.displayedTranscript.containsSearchEvent(live.eventId))
+    }
+
     func testDetachedSearchPagesWithoutMovingLiveCursor() async {
         let api = FakeFleetAPI()
         api.openResults = [.success(open(nextSeq: 901))]

@@ -152,7 +152,7 @@ final class ConversationModel {
     private let api: FleetAPIClient
     private let stream: ConversationStream
     private let tokens: AccessTokenHolder
-    private let origin: URL
+    let origin: URL
     let speechAudio: ConversationSpeech
 
     /// The agent this thread is with. Fixed for the model's life: a conversation is with one
@@ -231,6 +231,8 @@ final class ConversationModel {
     private(set) var searchError = false
     private(set) var submittedQuery: String?
     private(set) var detachedHistory: DetachedHistory?
+    var pendingMessageID: String?
+    var messageUnavailable = false
     private(set) var highlightedEventID: String?
     private(set) var quoteScrollEventID: String?
     var scrollTargetEventID: String? { quoteScrollEventID ?? highlightedEventID }
@@ -1369,6 +1371,21 @@ extension ConversationModel {
         hasOlderMatches = false
     }
 
+    var messageTarget: String { room?.seenKey ?? agent.agentName }
+
+    func openPendingMessage() {
+        guard let eventID = pendingMessageID, let conversationId else { return }
+        pendingMessageID = nil
+        messageUnavailable = false
+        requestSearch { generation in
+            do {
+                try await self.showEvent(eventID, seq: nil, generation: generation, conversationId: conversationId)
+            } catch {
+                if self.isCurrentSearch(generation) { self.messageUnavailable = true }
+            }
+        }
+    }
+
     func jumpToQuote(_ eventID: String) {
         if !displayedTranscript.containsSearchEvent(eventID) {
             guard machine.containsSearchEvent(eventID) else { return }
@@ -1487,16 +1504,24 @@ extension ConversationModel {
         guard isCurrentSearch(generation), searchMatches.indices.contains(index) else { return }
         searchIndex = index
         let match = searchMatches[index]
-        if machine.containsSearchEvent(match.eventId) {
+        try await showEvent(match.eventId, seq: match.seq, generation: generation, conversationId: conversationId)
+    }
+
+    private func showEvent(_ eventID: String, seq: Int?, generation: Int, conversationId: String) async throws {
+        if machine.containsSearchEvent(eventID) {
             detachedHistory = nil
-            focusSearchEvent(match.eventId)
-        } else if detachedHistory?.transcript.containsSearchEvent(match.eventId) == true {
-            focusSearchEvent(match.eventId)
-        } else {
-            let page = try await tokens.authorized { token in
-                try await api.window(
+        } else if detachedHistory?.transcript.containsSearchEvent(eventID) != true {
+            let page: CatchUpResponse = try await tokens.authorized { token in
+                let limit = min(100, max(1, limits.catchUpLimitMax))
+                guard let seq else {
+                    return try await api.window(
+                        origin: origin, accessToken: token, conversationId: conversationId,
+                        aroundEventId: eventID, limit: limit
+                    )
+                }
+                return try await api.window(
                     origin: origin, accessToken: token, conversationId: conversationId,
-                    aroundSeq: match.seq, limit: min(100, max(1, limits.catchUpLimitMax))
+                    aroundSeq: seq, limit: limit
                 )
             }
             guard isCurrentSearch(generation) else { return }
@@ -1505,12 +1530,18 @@ extension ConversationModel {
                 events: page.events, hasOlder: page.hasOlder == true, hasNewer: page.hasNewer == true,
                 nextAfterSeq: page.nextAfterSeq
             )
-            guard window.transcript.containsSearchEvent(match.eventId) else {
-                searchError = true
-                return
+            guard window.transcript.containsSearchEvent(eventID) else {
+                throw FleetAPIError.unexpectedStatus(404)
             }
             detachedHistory = window
-            focusSearchEvent(match.eventId)
+        }
+        focusSearchEvent(eventID)
+        if seq == nil {
+            let revision = searchScrollRevision
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                if searchScrollRevision == revision { highlightedEventID = nil }
+            }
         }
     }
 

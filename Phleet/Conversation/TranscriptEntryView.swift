@@ -209,13 +209,16 @@ struct TranscriptEntryView: View {
         VStack(alignment: sender.side, spacing: 4) {
             if sender == .person, let eventId = record.textEventId {
                 IncomingMessageFooter(
-                    at: record.sentAt,
+                    at: record.sentAt, eventID: eventId,
                     onReply: replyToMessage,
                     addReaction: addReaction?(eventId)
                 )
             } else {
                 MessageFooterRow(side: sender.side) {
-                    if let eventId = record.textEventId { addReaction?(eventId) }
+                    if let eventId = record.textEventId {
+                        CopyMessageLinkButton(eventID: eventId)
+                        addReaction?(eventId)
+                    }
                     if let replyToMessage { ReplyButton(action: replyToMessage) }
                     stateLine
                 }
@@ -276,7 +279,7 @@ struct TranscriptEntryView: View {
         identifier: AccessibilityIdentifier,
         copyActionKey: LocalizedStringKey
     ) -> some View {
-        Text(verbatim: text)
+        Text(ChatMessageLink.linking(text))
             .font(.body)
             .textSelection(.enabled)
             .accessibilityIdentifier(identifier.identifier)
@@ -366,7 +369,7 @@ struct TranscriptEntryView: View {
                     .foregroundStyle(.secondary)
             }
             reactionRow?(said.id)
-            IncomingMessageFooter(at: said.at, onReply: replyAction(to: said), addReaction: addReaction?(said.id))
+            IncomingMessageFooter(at: said.at, eventID: said.id, onReply: replyAction(to: said), addReaction: addReaction?(said.id))
         }
         .padding(.leading, 10)
         .overlay(alignment: .leading) {

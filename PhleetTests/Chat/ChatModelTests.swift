@@ -96,6 +96,18 @@ final class ChatModelTests: XCTestCase {
 
     // MARK: - Threads
 
+    func testCrossThreadLinkQueuesOnlyTheDestination() async throws {
+        let control = FakeControlAPI()
+        control.chatAgentsResult = .success(ChatAgentList(available: true, agents: [builder, reviewer]))
+        let model = makeModel(control: control)
+        await model.load()
+        let destination = try XCTUnwrap(model.prepareMessageLink(.init(target: "reviewer", eventID: "entry")))
+        XCTAssertTrue(destination === model.conversation(for: reviewer))
+        XCTAssertEqual(destination.pendingMessageID, "entry")
+        XCTAssertNil(model.conversation(for: builder).pendingMessageID)
+        XCTAssertNil(model.prepareMessageLink(.init(target: "room:missing", eventID: "entry")))
+    }
+
     func testEachAgentHasOneThreadForTheLifeOfTheSignIn() {
         let model = makeModel()
 

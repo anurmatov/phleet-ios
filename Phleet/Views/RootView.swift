@@ -271,7 +271,7 @@ struct RootView: View {
     @ViewBuilder
     private var chat: some View {
         if let chat = appEnvironment.chat {
-            ChatView(model: chat, fleet: appEnvironment.controlPlane)
+            ChatView(model: chat, fleet: appEnvironment.controlPlane, path: $chatPath)
         } else {
             ProgressView()
         }

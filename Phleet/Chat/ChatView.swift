@@ -10,6 +10,7 @@ struct ChatView: View {
     /// The fleet, for how each agent is doing. `nil` where there is none to read, and the rows
     /// then show names only.
     var fleet: ControlPlaneModel?
+    @Binding var path: NavigationPath
 
     @State private var createsRoom = false
     @State private var editsRoom: ConversationSummary?
@@ -119,7 +120,8 @@ struct ChatView: View {
                 ConversationView(
                     model: conversation, speech: model.speech,
                     onSeen: { model.markSeen(key: room.seenKey, position: $0) },
-                    roomPrincipal: model.principalId, isRoomOwner: model.canManageRooms
+                    roomPrincipal: model.principalId, isRoomOwner: model.canManageRooms,
+                    openThread: openThread
                 )
                 .toolbar(.hidden, for: .tabBar)
                 .toolbar {
@@ -154,7 +156,7 @@ struct ChatView: View {
                 speech: model.speech,
                 onSeen: { position in model.markSeen(agent, position: position) },
                 agentProfile: fleet?.agent(named: agent.agentName) == nil ? nil : AgentRoute(agentName: agent.agentName),
-                roomPrincipal: model.principalId
+                roomPrincipal: model.principalId, openThread: openThread
             )
             .toolbar(.hidden, for: .tabBar)
         }
@@ -174,6 +176,16 @@ struct ChatView: View {
         .task {
             await model.load()
         }
+    }
+
+    private func openThread(_ link: ChatMessageLink) -> Bool {
+        guard let destination = model.prepareMessageLink(link) else { return false }
+        if let room = destination.room {
+            path.append(RoomRoute(id: room.id))
+        } else {
+            path.append(destination.agent)
+        }
+        return true
     }
 
     private func unavailable(
