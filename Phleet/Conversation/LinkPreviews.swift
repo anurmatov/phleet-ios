@@ -3,7 +3,30 @@ import Foundation
 enum PreviewLink {
     private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
+    final class Scan {
+        let url: URL?
+        init(_ url: URL?) { self.url = url }
+    }
+
+    private static let scans: NSCache<NSString, Scan> = {
+        let cache = NSCache<NSString, Scan>()
+        cache.countLimit = 256
+        return cache
+    }()
+
     static func first(in text: String, origin: URL? = nil) -> URL? {
+        scan(text, origin: origin).url
+    }
+
+    static func scan(_ text: String, origin: URL?) -> Scan {
+        let key = ((origin?.absoluteString ?? "") + "\n" + text) as NSString
+        if let cached = scans.object(forKey: key) { return cached }
+        let result = Scan(detect(text, origin: origin))
+        scans.setObject(result, forKey: key)
+        return result
+    }
+
+    private static func detect(_ text: String, origin: URL?) -> URL? {
         guard text.range(of: "http", options: .caseInsensitive) != nil else { return nil }
         for segment in ReplyMarkdown.segments(of: text) {
             guard case .prose(let prose) = segment else { continue }
@@ -48,7 +71,7 @@ enum PreviewLink {
 /// Shared by all threads of one sign-in. Readers share an in-flight fetch even if a row disappears.
 @MainActor
 final class LinkPreviewCache {
-    private struct Result {
+    struct Result {
         let preview: LinkPreview?
     }
 
@@ -60,6 +83,12 @@ final class LinkPreviewCache {
 
     init(fetch: @escaping (URL) async -> LinkPreview?) {
         self.fetch = fetch
+    }
+
+    /// A result with no preview is a cached negative response, not a miss.
+    func cached(_ url: URL) -> Result? {
+        guard active, let key = PreviewLink.normalized(url) else { return nil }
+        return results[key]
     }
 
     func load(_ url: URL) async -> LinkPreview? {
