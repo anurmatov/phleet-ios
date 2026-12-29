@@ -61,7 +61,6 @@ targets:
           "$SRCROOT/scripts/check-no-speech-models.sh" "$BUILT_PRODUCTS_DIR/$WRAPPER_NAME"
     settings:
       base:
-        SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/.tools/tinyasr/include"
         PRODUCT_BUNDLE_IDENTIFIER: com.anvarlab.phleet
         INFOPLIST_FILE: Phleet/Info.plist
         GENERATE_INFOPLIST_FILE: "NO"
@@ -200,7 +199,6 @@ targets:
       - target: Phleet
     settings:
       base:
-        SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/.tools/tinyasr/include"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Phleet.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Phleet"
         BUNDLE_LOADER: "$(TEST_HOST)"
         GENERATE_INFOPLIST_FILE: "YES"
