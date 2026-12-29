@@ -816,6 +816,45 @@ final class CatchUpTests: XCTestCase {
         )
     }
 
+    func testDeletionRetiresEchoWithoutSubmissionTextInEitherReceiptOrder() async throws {
+        let deletion = try ConversationEvent.decode(from: Data("""
+        {"kind":"event.deleted","eventId":"notice","seq":45,
+         "payload":{"conversationId":"conversation-1","eventId":"missed","seq":41}}
+        """.utf8))
+
+        for receiptFirst in [true, false] {
+            let api = FakeFleetAPI()
+            api.submitResults = [.success(receipt("local-1", acceptedSeq: 41))]
+            if !receiptFirst {
+                // The retry returns the receipt only after the live deletion.
+                api.submitResults.insert(.failure(FleetAPIError.transport("response lost")), at: 0)
+            }
+            api.catchUpResults = [
+                .success(page(nextAfterSeq: 40)),
+                .success(page(events: receiptFirst ? [deletion] : [], nextAfterSeq: receiptFirst ? 45 : 40))
+            ]
+            let stream = FakeConversationStream(scripts: [
+                closingScript(), closingScript(receiptFirst ? [] : [deletion])
+            ])
+            let model = makeModel(api: api, stream: stream, identifiers: ["local-1", "key-1"])
+            _ = await model.runOnce()
+            _ = await model.send("hello")
+            XCTAssertNotNil(model.machine.record("local-1"))
+            _ = await model.runOnce()
+            if !receiptFirst {
+                XCTAssertNotNil(model.machine.record("local-1"), "no receipt yet to identify the echo")
+                await model.retrySend(submissionId: "local-1")
+            }
+            XCTAssertEqual(model.lastAppliedSeq, 45)
+            XCTAssertNil(model.machine.record("local-1"))
+            XCTAssertTrue(model.machine.entries.isEmpty)
+            var replay = model.machine
+            replay.prependHistory([TestEvent.text("older", seq: 39, text: "hello")])
+            XCTAssertEqual(replay.entries, [.submission("older")])
+            XCTAssertNil(replay.record("local-1"))
+        }
+    }
+
     func testASendJoinsItsDurableRowWhenItsReceiptArrivesFirst() async {
         let api = FakeFleetAPI()
         api.submitResults = [.success(receipt("local-1", acceptedSeq: 41))]

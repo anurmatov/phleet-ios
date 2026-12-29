@@ -195,7 +195,9 @@ final class ConversationModel {
         }
     }
 
-    private func removeMessage(_ eventID: String) {
+    private func removeMessage(_ eventID: String, deletedSeq: Int? = nil) {
+        // A local DELETE can mark the ID before the stream supplies the original sequence.
+        if let deletedSeq { machine.retireEcho(deletedSeq: deletedSeq) }
         guard !machine.deletedEventIDs.contains(eventID) else { return }
         machine.deleteMessage(eventID)
         detachedHistory?.transcript.deleteMessage(eventID)
@@ -1366,7 +1368,7 @@ final class ConversationModel {
         reactions.apply(page)
         for event in page.events {
             if let deletion = event.deletion, deletion.conversationId == conversationID {
-                removeMessage(deletion.eventId)
+                removeMessage(deletion.eventId, deletedSeq: deletion.seq)
             }
         }
     }
@@ -1395,7 +1397,7 @@ final class ConversationModel {
     private func applyLive(_ event: ConversationEvent) {
         if let deletion = event.deletion {
             guard deletion.conversationId == conversationId else { return }
-            removeMessage(deletion.eventId)
+            removeMessage(deletion.eventId, deletedSeq: deletion.seq)
         }
         if let update = event.reactionUpdate, let seq = event.seq {
             reactionsAvailable = true

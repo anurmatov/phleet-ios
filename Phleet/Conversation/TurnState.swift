@@ -339,6 +339,9 @@ struct TurnStateMachine: Equatable, Sendable {
     /// A receipt's `acceptedSeq`, held until the `submission.text` at that seq arrives.
     private var localIdByAcceptedSeq: [Int: String] = [:]
 
+    /// A deletion may be the only evidence of a submission when its text was missed.
+    private var deletedSeqs: Set<Int> = []
+
     /// Every `submission.text` seen, by seq, for a receipt that arrives after its event.
     private var durableIdBySeq: [Int: String] = [:]
 
@@ -387,6 +390,7 @@ struct TurnStateMachine: Equatable, Sendable {
     mutating func prependHistory(_ events: [ConversationEvent]) {
         let ordered = events.map(Action.event) + actions
         var rebuilt = TurnStateMachine()
+        rebuilt.deletedSeqs = deletedSeqs
         for action in ordered {
             switch action {
             case .event(let event):
@@ -464,6 +468,13 @@ struct TurnStateMachine: Equatable, Sendable {
             return quote
         }
         return message(eventId: target) ?? QuotedMessage(eventId: target, author: .agent, text: "")
+    }
+
+    mutating func retireEcho(deletedSeq: Int) {
+        deletedSeqs.insert(deletedSeq)
+        if let localId = localIdByAcceptedSeq.removeValue(forKey: deletedSeq) {
+            retireLocalEcho(localId)
+        }
     }
 
     /// A submission and its answer share a row. Removing either must not erase the
@@ -550,7 +561,7 @@ struct TurnStateMachine: Equatable, Sendable {
     /// retired and the transcript's own row stands. No seq is invented for it.
     mutating func reconcileReceipt(localSubmissionId localId: String, acceptedSeq: Int?) {
         actions.append(.receipt(localId, acceptedSeq))
-        guard let acceptedSeq else {
+        guard let acceptedSeq, !deletedSeqs.contains(acceptedSeq) else {
             retireLocalEcho(localId)
             return
         }
