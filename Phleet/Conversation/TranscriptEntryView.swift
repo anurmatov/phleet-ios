@@ -82,7 +82,7 @@ private struct ToolChipFlow: Layout {
 /// sentence. What it buys is the ability to reach a single body — which is the whole point of
 /// selection, and the same thing a sighted person gets from a long press.
 ///
-/// Long-press actions belong on the footer, not on an ancestor of selectable text.
+/// Keep message actions in the footer so a long press selects text.
 ///
 /// The `outcome_unknown` panel is a sibling rather than a child: it carries an action.
 struct TranscriptEntryView: View {
@@ -164,7 +164,6 @@ struct TranscriptEntryView: View {
             if !record.textDeleted && (!isRoom || record.actor == nil || record.textEventId != nil
                 || (!record.state.ownsProgressIndicator && record.reply == nil)) {
                 stateRow
-                    .modifier(MessageMenu(eventID: record.textEventId, text: record.text, onDelete: deleteSubmission))
             }
 
             if record.state.ownsProgressIndicator || !record.activitySteps.isEmpty {
@@ -258,12 +257,14 @@ struct TranscriptEntryView: View {
                 IncomingMessageFooter(
                     at: record.sentAt, eventID: eventId,
                     onReply: replyToMessage,
-                    addReaction: addReaction?(eventId)
+                    addReaction: addReaction?(eventId),
+                    onDelete: deleteSubmission
                 )
             } else {
                 MessageFooterRow(side: sender.side) {
                     if let eventId = record.textEventId {
                         CopyMessageLinkButton(eventID: eventId)
+                        if let deleteSubmission { DeleteMessageButton { deleteSubmission(eventId) } }
                         addReaction?(eventId)
                     }
                     if let replyToMessage { ReplyButton(action: replyToMessage) }
@@ -427,8 +428,10 @@ struct TranscriptEntryView: View {
                     .foregroundStyle(.secondary)
             }
             reactionRow?(said.id)
-            IncomingMessageFooter(at: said.at, eventID: said.id, onReply: replyAction(to: said), addReaction: addReaction?(said.id))
-                .modifier(MessageMenu(eventID: said.id, text: said.text, onDelete: deleteReply))
+            IncomingMessageFooter(
+                at: said.at, eventID: said.id, onReply: replyAction(to: said),
+                addReaction: addReaction?(said.id), onDelete: deleteReply
+            )
         }
         .padding(.leading, 10)
         .overlay(alignment: .leading) {

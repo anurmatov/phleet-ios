@@ -132,25 +132,20 @@ struct MessageSenderHeader: View {
     }
 }
 
-/// Keep the menu on message chrome so the body retains the native text-selection gesture.
-struct MessageMenu: ViewModifier {
-    let eventID: String?
-    let text: String?
-    let onDelete: ((String) -> Void)?
+/// Opens the confirmation alert; tapping this button alone never deletes a message.
+struct DeleteMessageButton: View {
+    let action: () -> Void
 
-    func body(content: Content) -> some View {
-        if let eventID, let onDelete {
-            content.contentShape(Rectangle()).contextMenu {
-                if let text, !text.isEmpty {
-                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
-                }
-                Button(role: .destructive) { onDelete(eventID) } label: {
-                    Label("Delete", systemImage: "trash")
-                }
-            }
-        } else {
-            content
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "trash")
+                .imageScale(.small)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("conversation.deleteMessage")
+        .accessibilityLabel("Delete message")
     }
 }
 
@@ -178,6 +173,7 @@ struct IncomingMessageFooter: View {
     var listen: SpeechPlaybackButton?
     var onReply: (() -> Void)?
     var addReaction: AddReactionButton?
+    var onDelete: ((String) -> Void)?
 
     var body: some View {
         MessageFooterRow(side: .leading) {
@@ -188,6 +184,7 @@ struct IncomingMessageFooter: View {
             }
             listen
             CopyMessageLinkButton(eventID: eventID)
+            if let onDelete { DeleteMessageButton { onDelete(eventID) } }
             if let onReply { ReplyButton(action: onReply) }
             addReaction
         }
@@ -297,9 +294,9 @@ struct AgentReplyView: View {
                     at: reply.at, eventID: reply.id,
                     listen: SpeechPlaybackButton(reply: reply, speech: speech),
                     onReply: replyAction,
-                    addReaction: addReaction
+                    addReaction: addReaction,
+                    onDelete: onDelete
                 )
-                .modifier(MessageMenu(eventID: reply.id, text: reply.text, onDelete: onDelete))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

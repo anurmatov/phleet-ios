@@ -306,10 +306,7 @@ final class ConversationSmokeTests: XCTestCase {
         element(in: app, .conversationSend).tap()
 
         XCTAssertTrue(element(in: app, .conversationReplyBody).waitForExistence(timeout: 30))
-        let link = element(in: app, .conversationCopyLink)
-        XCTAssertTrue(link.waitForExistence(timeout: 30))
-        link.press(forDuration: 1.2)
-        let delete = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Delete")).firstMatch
+        let delete = app.buttons.matching(identifier: "conversation.deleteMessage").firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 5))
         delete.tap()
         let alert = app.alerts["Delete message?"]
