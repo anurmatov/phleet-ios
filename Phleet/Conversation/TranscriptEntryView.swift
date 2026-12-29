@@ -8,10 +8,22 @@ struct TranscriptEventAnchor: Hashable {
 struct TranscriptEventTarget: ViewModifier {
     let eventID: String?
     let highlighted: String?
+    var text: String?
+    var onDelete: ((String) -> Void)?
 
     func body(content: Content) -> some View {
         if let eventID {
             content
+                .contextMenu {
+                    if let onDelete {
+                        if let text, !text.isEmpty {
+                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                        }
+                        Button(role: .destructive) { onDelete(eventID) } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
+                }
                 .background {
                     if highlighted == eventID {
                         RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18))
@@ -82,9 +94,7 @@ private struct ToolChipFlow: Layout {
 /// sentence. What it buys is the ability to reach a single body — which is the whole point of
 /// selection, and the same thing a sighted person gets from a long press.
 ///
-/// There is deliberately **no** `.contextMenu` on the bodies: it claims the long press that
-/// selection needs. Copy-the-whole-block stays reachable two ways — Select All in the system
-/// menu the selection itself raises, and a named accessibility action for VoiceOver.
+/// The row menu also offers Copy. Text selection and the VoiceOver copy action stay on the body.
 ///
 /// The `outcome_unknown` panel is a sibling rather than a child: it carries an action.
 struct TranscriptEntryView: View {
@@ -103,6 +113,8 @@ struct TranscriptEntryView: View {
     var onOpenQuote: ((String) -> Void)?
     /// Starts a reply to one of this row's messages. `nil` where replying is not offered.
     var onReply: ((QuotedMessage) -> Void)?
+    var deleteSubmission: ((String) -> Void)?
+    var deleteReply: ((String) -> Void)?
     var speech: ConversationSpeech?
     var highlightedEventID: String?
     var quoteScrollEventID: String?
@@ -130,7 +142,7 @@ struct TranscriptEntryView: View {
         VStack(alignment: .leading, spacing: 8) {
             content
 
-            if case .outcomeUnknown(let reason) = record.state {
+            if !record.textDeleted, case .outcomeUnknown(let reason) = record.state {
                 OutcomeUnknownView(reason: reason, sendAgain: sendAgain)
             }
         }
@@ -141,7 +153,7 @@ struct TranscriptEntryView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if sender != .agent {
+            if sender != .agent && !record.textDeleted {
                 ShareOfWidth(share: sender.widthShare) {
                     VStack(alignment: sender.side, spacing: 6) {
                         // The reader's own message needs no name: its side and its colour say whose it is.
@@ -158,11 +170,12 @@ struct TranscriptEntryView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: sender.edge)
-                .modifier(TranscriptEventTarget(eventID: record.textEventId, highlighted: highlightedEventID))
+                .modifier(TranscriptEventTarget(eventID: record.textEventId, highlighted: highlightedEventID,
+                                                text: record.text, onDelete: deleteSubmission))
             }
 
-            if !isRoom || record.actor == nil || record.textEventId != nil
-                || (!record.state.ownsProgressIndicator && record.reply == nil) {
+            if !record.textDeleted && (!isRoom || record.actor == nil || record.textEventId != nil
+                || (!record.state.ownsProgressIndicator && record.reply == nil)) {
                 stateRow
             }
 
@@ -187,7 +200,8 @@ struct TranscriptEntryView: View {
 
             if let reply = record.reply {
                 replyView(reply)
-                    .modifier(TranscriptEventTarget(eventID: reply.id, highlighted: highlightedEventID))
+                    .modifier(TranscriptEventTarget(eventID: reply.id, highlighted: highlightedEventID,
+                                                text: reply.text, onDelete: deleteReply))
             }
         }
     }
@@ -385,7 +399,8 @@ struct TranscriptEntryView: View {
                 ForEach(activityRuns(record.activitySteps), id: \.startIndex) { run in
                     if case .message(let said) = run.first {
                         interimView(said)
-                            .modifier(TranscriptEventTarget(eventID: said.id, highlighted: highlightedEventID))
+                            .modifier(TranscriptEventTarget(eventID: said.id, highlighted: highlightedEventID,
+                                                text: said.text, onDelete: deleteReply))
                     } else {
                         ToolChipFlow {
                             ForEach(run) { step in
@@ -531,7 +546,9 @@ struct QuotedMessageView: View {
     var onOpenQuote: ((String) -> Void)?
 
     var body: some View {
-        if let onOpenQuote, !quoted.text.isEmpty {
+        if quoted.isDeleted {
+            Text("Deleted message").font(.caption.italic()).foregroundStyle(.secondary)
+        } else if let onOpenQuote, !quoted.text.isEmpty {
             Button { onOpenQuote(quoted.eventId) } label: { card }
                 .buttonStyle(.plain)
         } else {

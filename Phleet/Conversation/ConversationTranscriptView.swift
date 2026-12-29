@@ -17,6 +17,18 @@ struct ConversationTranscriptView: View {
     let scrollRequest: Int
     @FocusState.Binding var composerFocused: Bool
 
+    @State private var deletionTarget: String?
+
+    private func requestDeletion(_ eventID: String) {
+        deletionTarget = eventID
+    }
+
+    private func canDeleteSubmission(_ record: SubmissionRecord) -> Bool {
+        guard let id = record.textEventId else { return false }
+        return QuotedMessage(eventId: id, author: .you, text: "", actor: record.actor)
+            .canDelete(owner: appEnvironment.isOwner, inRoom: model.room != nil, principalID: roomPrincipal)
+    }
+
     @State private var followsBottom = true
     // Geometry samples are inputs to the next scroll decision, not to rendering.
     private final class ScrollMetrics {
@@ -69,6 +81,28 @@ struct ConversationTranscriptView: View {
                     }
             }
         }
+        .alert("Delete message?", isPresented: Binding(
+            get: { deletionTarget != nil },
+            set: { if !$0 { deletionTarget = nil } }
+        ), presenting: deletionTarget) { id in
+            Button("Delete", role: .destructive) {
+                guard let message = model.displayedTranscript.message(eventId: id),
+                      message.canDelete(owner: appEnvironment.isOwner, inRoom: model.room != nil,
+                                        principalID: roomPrincipal) else { return }
+                Task { await model.deleteMessage(id) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This message and its attachments will be permanently removed from chat. Anything an agent already read stays in its active session until that session is reset.")
+        }
+        .alert("Message not deleted", isPresented: Binding(
+            get: { model.deleteFailure != nil },
+            set: { if !$0 { model.deleteFailure = nil } }
+        )) {
+            Button("OK", role: .cancel) { model.deleteFailure = nil }
+        } message: {
+            Text(verbatim: model.deleteFailure ?? "")
+        }
     }
 
     @ViewBuilder
@@ -99,7 +133,8 @@ struct ConversationTranscriptView: View {
                         }
                         switch entry {
                         case .submission(let submissionId):
-                            if let record = machine.record(submissionId), !record.isEmptyReactionTurn {
+                            if let record = machine.record(submissionId),
+                               !record.isEmptyReactionTurn, !record.isEmptyAfterDeletion {
                                 TranscriptEntryView(
                                     record: record,
                                     activity: model.room == nil ? machine.activity : record.roomActivity,
@@ -113,6 +148,8 @@ struct ConversationTranscriptView: View {
                                         model.startReply(to: message)
                                         composerFocused = true
                                     },
+                                    deleteSubmission: canDeleteSubmission(record) ? requestDeletion : nil,
+                                    deleteReply: appEnvironment.isOwner ? requestDeletion : nil,
                                     speech: speech.tts ? model.speechAudio : nil,
                                     highlightedEventID: model.highlightedEventID,
                                     quoteScrollEventID: model.quoteScrollEventID,
@@ -156,7 +193,8 @@ struct ConversationTranscriptView: View {
                                     composerFocused = true
                                 }
                             )
-                            .modifier(TranscriptEventTarget(eventID: reply.id, highlighted: model.highlightedEventID))
+                            .modifier(TranscriptEventTarget(eventID: reply.id, highlighted: model.highlightedEventID,
+                                                            text: reply.text, onDelete: appEnvironment.isOwner ? requestDeletion : nil))
                         }
                     }
                 }

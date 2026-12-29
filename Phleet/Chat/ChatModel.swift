@@ -43,6 +43,7 @@ final class ChatModel {
     /// What the chat service says about each agent's thread, by agent name: when it was last
     /// active and how far it has got. Empty until read, and for an agent never written to.
     private(set) var threads: [String: ConversationSummary] = [:]
+    private var deletionRevision = 0
     /// The newest activity observed from either a list snapshot or an open thread.
     private var activityByAgent: [String: Date] = [:]
 
@@ -174,12 +175,14 @@ final class ChatModel {
     /// `GET /v1/conversations`, for the thread each agent has under the reference both clients
     /// use. Best effort: without it the list shows no times and no marks, and still opens.
     func readThreads() async {
+        let revision = deletionRevision
         let origin = connection.origin
         let chatAPI = self.chatAPI
         do {
             let list = try await tokens.authorized { token in
                 try await chatAPI.conversations(origin: origin, accessToken: token)
             }
+            guard revision == deletionRevision else { return }
             rooms = list.conversations.filter(\.isRoom)
             let availableIDs = Set(rooms.map(\.id))
             roomConversations = roomConversations.filter { availableIDs.contains($0.key) }
@@ -224,6 +227,11 @@ final class ChatModel {
         }
         let model = makeConversation(agent, limits)
         let name = agent.agentName
+        model.onMessageDeleted = { [weak self] in
+            // LastMessage has no event ID. Invalidate it until the list refreshes on return.
+            self?.deletionRevision += 1
+            self?.threads[name] = nil
+        }
         model.onActivity = { [weak self] date in self?.noteActivity(date, agentName: name) }
         conversations[name] = model
         return model

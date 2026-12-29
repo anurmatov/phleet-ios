@@ -112,6 +112,16 @@ struct QuotedMessage: Equatable, Sendable {
     /// The `eventId` of the message. This is what a reply names to the server.
     let eventId: String
     let author: Author
+    var isDeleted = false
+
+    func canDelete(owner: Bool, inRoom: Bool, principalID: String?) -> Bool {
+        if isDeleted { return false }
+        if owner { return true }
+        guard author == .you else { return false }
+        guard let actor else { return !inRoom }
+        return actor.kind == "user" && actor.id == principalID
+    }
+
     /// The message in one line, cut short. Empty when the message is no longer among those this
     /// device holds: the reply is still shown as one, with nothing to quote.
     let text: String
@@ -168,6 +178,7 @@ struct SubmissionRecord: Equatable, Sendable, Identifiable {
     /// The `eventId` of the `submission.text` that carries the words: what a reply to this
     /// message names. `nil` until that event has been seen.
     var textEventId: String?
+    var textDeleted = false
 
     /// The `eventId` of the earlier message this one answers, when it answers one.
     var replyToEventId: String?
@@ -180,6 +191,10 @@ struct SubmissionRecord: Equatable, Sendable, Identifiable {
 
     var interim: [InterimMessage] {
         activitySteps.compactMap { if case .message(let said) = $0 { return said }; return nil }
+    }
+
+    var isEmptyAfterDeletion: Bool {
+        textDeleted && reply == nil && activitySteps.isEmpty && !state.ownsProgressIndicator
     }
 
     var isEmptyReactionTurn: Bool {
@@ -298,6 +313,7 @@ struct TurnStateMachine: Equatable, Sendable {
 
     private(set) var pendingAnnouncements: [TerminalAnnouncement] = []
 
+    private(set) var deletedEventIDs: Set<String> = []
     private var appliedEventIds: Set<String> = []
     private var hostSubmissionId: String?
     private var roomHosts: [String: String] = [:]
@@ -385,6 +401,7 @@ struct TurnStateMachine: Equatable, Sendable {
                 rebuilt.reconcileReceipt(localSubmissionId: id, acceptedSeq: seq)
             }
         }
+        for id in deletedEventIDs { rebuilt.deleteMessage(id) }
         // History loading must not re-announce terminals or acknowledge a current stop.
         rebuilt.pendingAnnouncements = pendingAnnouncements
         rebuilt.controlAckCount = controlAckCount
@@ -441,7 +458,46 @@ struct TurnStateMachine: Equatable, Sendable {
 
     private func quote(target: String?) -> QuotedMessage? {
         guard let target else { return nil }
+        if deletedEventIDs.contains(target) {
+            var quote = QuotedMessage(eventId: target, author: .agent, text: "")
+            quote.isDeleted = true
+            return quote
+        }
         return message(eventId: target) ?? QuotedMessage(eventId: target, author: .agent, text: "")
+    }
+
+    /// A submission and its answer share a row. Removing either must not erase the
+    /// other or reopen a completed turn. Remember deletions even outside the loaded window.
+    mutating func deleteMessage(_ eventID: String) {
+        guard deletedEventIDs.insert(eventID).inserted else { return }
+        for id in submissionOrder {
+            guard var record = records[id] else { continue }
+            if record.textEventId == eventID {
+                record.textDeleted = true
+                record.textEventId = nil
+                record.text = nil
+                record.attachments = []
+                record.replyToEventId = nil
+                record.sentAt = nil
+            } else if record.reply?.id == eventID {
+                record.reply = nil
+                if case .completed(let final) = record.state {
+                    record.state = .completed(TurnFinalPayload(
+                        text: "", completion: .idle, isPartial: nil, truncated: nil,
+                        mergedSubmissionIds: final.mergedSubmissionIds, reactionOnly: true
+                    ))
+                }
+            } else if record.interim.contains(where: { $0.id == eventID }) {
+                record.activitySteps.removeAll { $0.id == eventID }
+            } else {
+                continue
+            }
+            records[id] = record
+        }
+        entries.removeAll {
+            if case .recoveredAnswer(let reply) = $0 { return reply.id == eventID }
+            return false
+        }
     }
 
     /// One message of the thread, by the `eventId` that carried it.
@@ -534,10 +590,12 @@ struct TurnStateMachine: Equatable, Sendable {
     ///   because `conversation.replay_gap` carries `seq: null`.
     @discardableResult
     mutating func apply(_ event: ConversationEvent) -> Bool {
-        guard appliedEventIds.insert(event.eventId).inserted else { return false }
+        guard !deletedEventIDs.contains(event.eventId),
+              appliedEventIds.insert(event.eventId).inserted else { return false }
         actions.append(.event(event))
 
-        if event.kind == .reactionUpdated { return true }
+        // Message-level updates are applied by ConversationModel, including to detached history.
+        if event.kind == .eventDeleted || event.kind == .reactionUpdated { return true }
         guard event.kind.isRendered else {
             ignoredEventKinds.append(event.kind.rawValue)
             return true

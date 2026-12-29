@@ -1,5 +1,11 @@
 import Foundation
 
+struct MessageDeletion: Decodable, Equatable, Sendable {
+    let conversationId: String
+    let eventId: String
+    let seq: Int
+}
+
 struct ConversationActor: Decodable, Equatable, Sendable {
     let kind: String
     let id: String
@@ -58,6 +64,7 @@ struct ConversationEvent: Equatable, Sendable {
     let kind: EventKind
     let identity: EventIdentity
     let actor: ConversationActor?
+    private(set) var deletion: MessageDeletion?
     let reactionUpdate: ReactionUpdate?
     let payload: EventPayload
 
@@ -118,6 +125,8 @@ extension ConversationEvent: Decodable {
             forKey: .payload
         )
         actor = container.lenient(ConversationActor.self, .actor)
+        deletion = decodedKind == .eventDeleted
+            ? container.lenient(MessageDeletion.self, .payload) : nil
         reactionUpdate = decodedKind == .reactionUpdated
             ? container.lenient(ReactionUpdate.self, .payload) : nil
         payload = EventPayload(kind: decodedKind, container: payloadContainer)
@@ -293,7 +302,7 @@ extension EventPayload {
                 )
             )
 
-        case .reactionUpdated, .unknown:
+        case .eventDeleted, .reactionUpdated, .unknown:
             self = .none
         }
     }

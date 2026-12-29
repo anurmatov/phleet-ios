@@ -23,6 +23,7 @@ enum EventKind: Hashable, Sendable {
     case controlAck
     case protocolRejected
     case conversationReplayGap
+    case eventDeleted
     case reactionUpdated
 
     /// A kind this build does not know. Ignored without error, never rendered.
@@ -63,6 +64,7 @@ enum EventKind: Hashable, Sendable {
         case "turn.outcome_unknown": self = .turnOutcomeUnknown
         case "control.ack": self = .controlAck
         case "protocol.rejected": self = .protocolRejected
+        case "event.deleted": self = .eventDeleted
         case "reaction.updated": self = .reactionUpdated
         case "conversation.replay_gap": self = .conversationReplayGap
         default: self = .unknown(rawValue)
@@ -84,6 +86,7 @@ enum EventKind: Hashable, Sendable {
         case .turnOutcomeUnknown: return "turn.outcome_unknown"
         case .controlAck: return "control.ack"
         case .protocolRejected: return "protocol.rejected"
+        case .eventDeleted: return "event.deleted"
         case .reactionUpdated: return "reaction.updated"
         case .conversationReplayGap: return "conversation.replay_gap"
         case .unknown(let raw): return raw
