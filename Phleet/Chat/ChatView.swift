@@ -11,6 +11,7 @@ struct ChatView: View {
     /// then show names only.
     var fleet: ControlPlaneModel?
     @Binding var path: NavigationPath
+    var openSettings: (() -> Void)?
 
     @State private var createsRoom = false
     @State private var editsRoom: ConversationSummary?
@@ -107,6 +108,13 @@ struct ChatView: View {
         }
         .navigationTitle(Text("chat.title"))
         .toolbar {
+            if let openSettings {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: openSettings) { Image(systemName: "gearshape") }
+                        .accessibilityIdentifier(AccessibilityIdentifier.fleetConnection.identifier)
+                        .accessibilityLabel(AccessibilityIdentifier.fleetConnection.localizedLabel)
+                }
+            }
             if model.canManageRooms {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Create Room", systemImage: "plus") { createsRoom = true }

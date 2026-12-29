@@ -291,8 +291,9 @@ final class ActivityFeedTests: XCTestCase {
         let tokens = AccessTokenHolder(credentialStore: InMemoryCredentialStore(credential: credential)) { _ in
             MintTokenResponse(accessToken: "test-bearer", expiresInSeconds: 900)
         }
+        var reported: SessionRole?
         let client = ActivityClient(tokens: tokens, connection: ControlConnection(origin: origin, serviceToken: nil),
-                                    session: session)
+                                    session: session, onSessionRole: { reported = $0 })
 
         for operation in [
             { try await client.checkOwner() },
@@ -305,7 +306,7 @@ final class ActivityFeedTests: XCTestCase {
                 try await operation()
                 XCTFail("The member should be refused")
             } catch ActivityAccessError.notOwner {
-                // The test transport's only successful path is the session check.
+                XCTAssertEqual(reported, .member)
             }
         }
     }

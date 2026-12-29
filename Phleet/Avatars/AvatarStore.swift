@@ -5,7 +5,14 @@ import UIKit
 struct AvatarSession: Decodable {
     let userId: String?
     let displayName: String?
-    let avatarVersion: String?
+    var avatarVersion: String?
+    var role: String?
+    var signedIn: Bool?
+
+    var sessionRole: SessionRole {
+        // Only legacy authenticated sessions without a role default to owner.
+        signedIn != false && (role == nil || role == "owner") ? .owner : .member
+    }
 }
 
 struct AvatarLocator: Hashable {
@@ -58,6 +65,7 @@ final class AvatarStore {
     /// Least recently used first. Not observed, so finding an avatar here redraws nothing.
     @ObservationIgnored private var order: [AvatarLocator] = []
     private(set) var isActive = true
+    var onSessionRole: ((SessionRole) -> Void)?
     private(set) var currentProfile: AvatarSession?
 
     init(origin: URL, tokens: AccessTokenHolder, serviceToken: AccessServiceToken?,
@@ -110,6 +118,7 @@ final class AvatarStore {
         guard response.statusCode == 200 else { throw FleetAPIError.unexpectedStatus(response.statusCode) }
         let profile = try JSONDecoder().decode(AvatarSession.self, from: data)
         currentProfile = profile
+        onSessionRole?(profile.sessionRole)
         return profile
     }
 
@@ -118,9 +127,7 @@ final class AvatarStore {
         let (data, response) = try await request(url: url, method: jpeg == nil ? "DELETE" : "PUT", body: jpeg)
         guard (200..<300).contains(response.statusCode) else { throw FleetAPIError.unexpectedStatus(response.statusCode) }
         let version = jpeg == nil ? nil : try JSONDecoder().decode(AvatarSession.self, from: data).avatarVersion
-        if let profile = currentProfile {
-            currentProfile = AvatarSession(userId: profile.userId, displayName: profile.displayName, avatarVersion: version)
-        }
+        currentProfile?.avatarVersion = version
         return version
     }
 

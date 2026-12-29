@@ -32,6 +32,7 @@ struct ActivityClient: ActivityReading {
     let tokens: AccessTokenHolder
     let connection: ControlConnection
     let session: URLSession
+    var onSessionRole: ((SessionRole) -> Void)?
 
     func checkOwner() async throws {
         try await authorized { _ in () }
@@ -141,8 +142,11 @@ struct ActivityClient: ActivityReading {
         return try await tokens.authorized { token in
             let authenticated = connection.bearing(token)
             let principal: ActivitySession = try await get("/api/auth/session", connection: authenticated)
-            try principal.requireOwner()
             try Task.checkCancellation()
+            if principal.signedIn, let role = principal.role, role != "owner" {
+                onSessionRole?(.member)
+            }
+            try principal.requireOwner()
             return try await read(authenticated)
         }
     }

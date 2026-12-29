@@ -36,22 +36,24 @@ final class AppEnvironment {
     /// Signing out is under way: the server is being told before the credential goes.
     private(set) var isSigningOut = false
 
+    var isOwner: Bool { credential?.sessionRole == .owner }
+    private(set) var resolvingRole = false
     var isSignedIn: Bool { credential != nil }
 
     // MARK: - What the sign-in builds
 
-    /// Agents, runs in progress, gates. Exists exactly when the sign-in does.
+    /// Agents, runs in progress, gates. Only built for owners.
     private(set) var controlPlane: ControlPlaneModel?
 
     /// Closed runs, run history, cancelling and starting. Built and torn down with `controlPlane`.
     private(set) var runs: RunsModel?
 
-    /// Notifications for this sign-in. Built and torn down with `controlPlane`.
+    /// Profile, previews and notifications are available to both roles.
     private(set) var avatars: AvatarStore?
     private(set) var linkPreviews: LinkPreviewCache?
     private(set) var pushNotifications: PushNotificationsModel?
 
-    /// Who can be chatted with, and a thread with each. Built and torn down with `controlPlane`.
+    /// Who can be chatted with, and a thread with each.
     private(set) var chat: ChatModel?
 
     /// The fleet's schedules. Built and torn down with `controlPlane`.
@@ -177,7 +179,8 @@ final class AppEnvironment {
             self?.pushNotifications?.handleRegistrationFailed()
         }
         self.pushSystem.onOpened = { [weak self] destination in
-            self?.requestedDestination = destination
+            guard let self, self.resolvingRole || !self.isSignedIn || self.allows(destination) else { return }
+            self.requestedDestination = destination
         }
 
         restore()
@@ -251,8 +254,9 @@ final class AppEnvironment {
             signedOutNotice = .credentialUnavailable
             return
         }
-        controlPlane?.stop()
+        stopOperatorModels()
         if let previous = self.credential, !previous.isSameSignIn(as: credential) {
+            requestedDestination = nil
             messageSuggestions?.clear()
         }
 
@@ -273,6 +277,11 @@ final class AppEnvironment {
             self.handleDeviceRevoked()
         }
         self.credential = credential
+        resolvingRole = credential.sessionRole == nil
+        avatars?.onSessionRole = { [weak self] role in
+            guard let self, self.sessionGeneration == generation else { return }
+            self.applyRole(role)
+        }
         serverProfile = try? FleetServerProfile(
             displayName: ServerDisplayName.derive(fromOrigin: credential.origin),
             urlString: credential.origin
@@ -280,15 +289,6 @@ final class AppEnvironment {
 
         let api = SignedInControlAPI(base: controlAPI, tokens: tokens)
         signedInAPI = api
-        controlPlane = ControlPlaneModel(
-            api: api,
-            stream: SignedInControlLiveStream(base: controlStream, tokens: tokens),
-            connection: connection
-        )
-        runs = RunsModel(api: api, connection: connection)
-        schedules = SchedulesModel(api: api, connection: connection)
-        memory = MemoryModel(api: api, connection: connection)
-        signedInLogStream = SignedInAgentLogStream(base: controlLogStream, tokens: tokens)
 
         let chatAPI: FleetAPIClient
         let chatStream: ConversationStream
@@ -327,7 +327,7 @@ final class AppEnvironment {
             onSeenPositionsChanged: { [weak self] positions in
                 guard let self, self.sessionGeneration == generation else { return }
                 self.widgetPreferences.saveSeenPositions(positions, for: clientInstanceId)
-                self.glance.refreshFleet()
+                if self.isOwner { self.glance.refreshFleet() }
             },
             makeRoom: { room, limits in
                 ConversationModel(
@@ -369,8 +369,62 @@ final class AppEnvironment {
         )
         pushNotifications = push
         push.resume()
-        // The widget may be showing "not signed in", or another server's fleet.
+        configureOperatorAccess()
+    }
+
+    func refreshSession() async {
+        guard let avatars else { return }
+        _ = try? await avatars.profile()
+        // A failed first read still leaves Chat and sign-out available.
+        if self.avatars === avatars, !Task.isCancelled { resolvingRole = false }
+    }
+
+    private func applyRole(_ role: SessionRole) {
+        guard var current = credential, current.sessionRole != role else { return }
+        current.sessionRole = role
+        credential = current
+        if (try? credentialStore.load())?.isSameSignIn(as: current) == true {
+            try? credentialStore.save(current)
+        }
+        resolvingRole = false
+        configureOperatorAccess()
+    }
+
+    func allows(_ destination: PushDestination) -> Bool {
+        switch destination {
+        case .chat, .thread, .room: return true
+        case .fleet, .runs, .gate, .run, .agent: return isOwner
+        }
+    }
+
+    private func configureOperatorAccess() {
+        chat?.isOwner = isOwner
+        guard isOwner, let api = signedInAPI, let tokens = activeTokens,
+              let connection = credential?.connection else {
+            stopOperatorModels()
+            return
+        }
+        controlPlane = ControlPlaneModel(
+            api: api,
+            stream: SignedInControlLiveStream(base: controlStream, tokens: tokens),
+            connection: connection
+        )
+        runs = RunsModel(api: api, connection: connection)
+        schedules = SchedulesModel(api: api, connection: connection)
+        memory = MemoryModel(api: api, connection: connection)
+        signedInLogStream = SignedInAgentLogStream(base: controlLogStream, tokens: tokens)
+
         glance.refresh()
+    }
+
+    private func stopOperatorModels() {
+        if controlPlane != nil { pushSystem.setBadgeCount(0) }
+        controlPlane?.stop()
+        controlPlane = nil
+        runs = nil
+        schedules = nil
+        memory = nil
+        signedInLogStream = nil
     }
 
     private func makeTokenHolder(_ store: CredentialStore) -> AccessTokenHolder {
@@ -463,11 +517,9 @@ final class AppEnvironment {
         linkPreviews?.evict()
         linkPreviews = nil
         isSigningOut = false
-        controlPlane?.stop()
-        controlPlane = nil
-        runs = nil
-        schedules = nil
-        memory = nil
+        stopOperatorModels()
+        resolvingRole = false
+        requestedDestination = nil
         chat = nil
         // Nothing is waiting for someone who is signed out, and how far a thread was read
         // belongs to the sign-in that read it.
@@ -478,7 +530,6 @@ final class AppEnvironment {
         }
         pushNotifications = nil
         signedInAPI = nil
-        signedInLogStream = nil
         credential = nil
         serverProfile = nil
         return messageSuggestions?.clear()
@@ -531,9 +582,10 @@ final class AppEnvironment {
     // MARK: - Logs
 
     func makeActivityClient() -> ActivityReading? {
-        guard let connection = credential?.connection, let tokens = activeTokens else { return nil }
+        guard isOwner, let connection = credential?.connection, let tokens = activeTokens else { return nil }
         if scriptedActivity { return ScriptedActivityReader() }
-        return ActivityClient(tokens: tokens, connection: connection, session: ControlTransport.makeSession())
+        return ActivityClient(tokens: tokens, connection: connection, session: ControlTransport.makeSession(),
+                              onSessionRole: avatars?.onSessionRole)
     }
 
     func makeAgentLogModel(agentName: String) -> AgentLogModel? {

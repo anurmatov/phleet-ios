@@ -43,6 +43,17 @@ final class QuickActionsTests: XCTestCase {
 
     // MARK: - Signing in
 
+    func testMemberWidgetsDoNotMintOrReadOperatorData() async {
+        var member = DeviceCredential.fixture
+        member.sessionRole = .member
+        let control = FakeControlAPI()
+        let actions = makeActions(control: control, store: InMemoryCredentialStore(credential: member))
+        _ = try? await actions.fleetSummary()
+        _ = try? await actions.widgetCards()
+        _ = try? await actions.widgetCard(id: "card")
+        XCTAssertTrue(control.calls.isEmpty)
+    }
+
     func testWithNoSignInNothingIsAskedOfAnyServer() async {
         let control = FakeControlAPI()
         let actions = makeActions(control: control, store: InMemoryCredentialStore())
