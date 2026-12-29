@@ -132,6 +132,28 @@ struct MessageSenderHeader: View {
     }
 }
 
+/// Keep the menu on message chrome so the body retains the native text-selection gesture.
+struct MessageMenu: ViewModifier {
+    let eventID: String?
+    let text: String?
+    let onDelete: ((String) -> Void)?
+
+    func body(content: Content) -> some View {
+        if let eventID, let onDelete {
+            content.contentShape(Rectangle()).contextMenu {
+                if let text, !text.isEmpty {
+                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                }
+                Button(role: .destructive) { onDelete(eventID) } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// What is under a message, in one row. At accessibility sizes, where a row cannot fit, its parts
 /// go one under the other.
 struct MessageFooterRow<Content: View>: View {
@@ -233,6 +255,7 @@ struct AgentReplyView: View {
     var reactions: MessageReactionsView?
     var addReaction: AddReactionButton?
     var onReply: ((QuotedMessage) -> Void)?
+    var onDelete: ((String) -> Void)?
 
     var body: some View {
         ShareOfWidth(share: MessageSender.agent.widthShare) {
@@ -276,6 +299,7 @@ struct AgentReplyView: View {
                     onReply: replyAction,
                     addReaction: addReaction
                 )
+                .modifier(MessageMenu(eventID: reply.id, text: reply.text, onDelete: onDelete))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

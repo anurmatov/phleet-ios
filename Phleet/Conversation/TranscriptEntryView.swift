@@ -8,22 +8,10 @@ struct TranscriptEventAnchor: Hashable {
 struct TranscriptEventTarget: ViewModifier {
     let eventID: String?
     let highlighted: String?
-    var text: String?
-    var onDelete: ((String) -> Void)?
 
     func body(content: Content) -> some View {
         if let eventID {
             content
-                .contextMenu {
-                    if let onDelete {
-                        if let text, !text.isEmpty {
-                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
-                        }
-                        Button(role: .destructive) { onDelete(eventID) } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                    }
-                }
                 .background {
                     if highlighted == eventID {
                         RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18))
@@ -94,7 +82,7 @@ private struct ToolChipFlow: Layout {
 /// sentence. What it buys is the ability to reach a single body — which is the whole point of
 /// selection, and the same thing a sighted person gets from a long press.
 ///
-/// The row menu also offers Copy. Text selection and the VoiceOver copy action stay on the body.
+/// Long-press actions belong on the footer, not on an ancestor of selectable text.
 ///
 /// The `outcome_unknown` panel is a sibling rather than a child: it carries an action.
 struct TranscriptEntryView: View {
@@ -170,13 +158,13 @@ struct TranscriptEntryView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: sender.edge)
-                .modifier(TranscriptEventTarget(eventID: record.textEventId, highlighted: highlightedEventID,
-                                                text: record.text, onDelete: deleteSubmission))
+                .modifier(TranscriptEventTarget(eventID: record.textEventId, highlighted: highlightedEventID))
             }
 
             if !record.textDeleted && (!isRoom || record.actor == nil || record.textEventId != nil
                 || (!record.state.ownsProgressIndicator && record.reply == nil)) {
                 stateRow
+                    .modifier(MessageMenu(eventID: record.textEventId, text: record.text, onDelete: deleteSubmission))
             }
 
             if record.state.ownsProgressIndicator || !record.activitySteps.isEmpty {
@@ -200,8 +188,7 @@ struct TranscriptEntryView: View {
 
             if let reply = record.reply {
                 replyView(reply)
-                    .modifier(TranscriptEventTarget(eventID: reply.id, highlighted: highlightedEventID,
-                                                text: reply.text, onDelete: deleteReply))
+                    .modifier(TranscriptEventTarget(eventID: reply.id, highlighted: highlightedEventID))
             }
         }
     }
@@ -359,7 +346,8 @@ struct TranscriptEntryView: View {
             avatar: senderAvatar?(reply.actor, true),
             reactions: reactionRow?(reply.id),
             addReaction: addReaction?(reply.id),
-            onReply: onReply
+            onReply: onReply,
+            onDelete: deleteReply
         )
     }
 
@@ -399,8 +387,7 @@ struct TranscriptEntryView: View {
                 ForEach(activityRuns(record.activitySteps), id: \.startIndex) { run in
                     if case .message(let said) = run.first {
                         interimView(said)
-                            .modifier(TranscriptEventTarget(eventID: said.id, highlighted: highlightedEventID,
-                                                text: said.text, onDelete: deleteReply))
+                            .modifier(TranscriptEventTarget(eventID: said.id, highlighted: highlightedEventID))
                     } else {
                         ToolChipFlow {
                             ForEach(run) { step in
@@ -441,6 +428,7 @@ struct TranscriptEntryView: View {
             }
             reactionRow?(said.id)
             IncomingMessageFooter(at: said.at, eventID: said.id, onReply: replyAction(to: said), addReaction: addReaction?(said.id))
+                .modifier(MessageMenu(eventID: said.id, text: said.text, onDelete: deleteReply))
         }
         .padding(.leading, 10)
         .overlay(alignment: .leading) {

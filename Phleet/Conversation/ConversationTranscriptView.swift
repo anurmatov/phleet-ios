@@ -191,10 +191,10 @@ struct ConversationTranscriptView: View {
                                 onReply: { message in
                                     model.startReply(to: message)
                                     composerFocused = true
-                                }
+                                },
+                                onDelete: appEnvironment.isOwner ? requestDeletion : nil
                             )
-                            .modifier(TranscriptEventTarget(eventID: reply.id, highlighted: model.highlightedEventID,
-                                                            text: reply.text, onDelete: appEnvironment.isOwner ? requestDeletion : nil))
+                            .modifier(TranscriptEventTarget(eventID: reply.id, highlighted: model.highlightedEventID))
                         }
                     }
                 }
