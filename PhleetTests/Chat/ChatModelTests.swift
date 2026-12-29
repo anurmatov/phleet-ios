@@ -34,6 +34,29 @@ final class ChatModelTests: XCTestCase {
         }
     }
 
+    func testDeletionInvalidatesSnippetAndUnreadUntilNextListRead() async {
+        let chat = FakeFleetAPI()
+        func summary(_ text: String, next: Int) -> ConversationListResponse {
+            ConversationListResponse(conversations: [
+                ConversationSummary(conversationId: "conversation-1", agent: builder.agentName,
+                                    externalRef: ConversationModel.externalRef, nextSeq: next,
+                                    lastMessage: .init(from: "agent", text: text))
+            ])
+        }
+        chat.conversationsResults = [.success(summary("Latest", next: 42)), .success(summary("Earlier", next: 43))]
+        let model = makeModel(chat: chat)
+        await model.readThreads()
+        XCTAssertEqual(model.lastMessageLine(builder), "Latest")
+        XCTAssertTrue(model.hasNewActivity(builder))
+        model.conversation(for: builder).onMessageDeleted?()
+        XCTAssertNil(model.lastMessageLine(builder))
+        XCTAssertFalse(model.hasNewActivity(builder))
+        model.markSeen(builder, position: 42)
+        await model.readThreads()
+        XCTAssertEqual(model.lastMessageLine(builder), "Earlier")
+        XCTAssertFalse(model.hasNewActivity(builder))
+    }
+
     // MARK: - The list
 
     func testTheChatEnabledAgentsAreListed() async {

@@ -175,6 +175,43 @@ final class ConversationModel {
     private(set) var reactions = ReactionState()
     private(set) var reactionWrites: Set<String> = []
     var reactionFailure: String?
+    var deleteFailure: String?
+    @ObservationIgnored var onMessageDeleted: (() -> Void)?
+
+    func deleteMessage(_ eventID: String) async {
+        guard let conversationId, !machine.deletedEventIDs.contains(eventID) else { return }
+        do {
+            try await tokens.authorized { token in
+                try await api.deleteMessage(origin: origin, accessToken: token,
+                                            conversationId: conversationId, eventId: eventID)
+            }
+            removeMessage(eventID)
+        } catch FleetAPIError.refused(_, 403, _) {
+            deleteFailure = String(localized: "You don’t have permission to delete this message.")
+        } catch {
+            if !machine.deletedEventIDs.contains(eventID) {
+                deleteFailure = String(localized: "Could not delete this message. Please try again.")
+            }
+        }
+    }
+
+    private func removeMessage(_ eventID: String, deletedSeq: Int? = nil) {
+        // A local DELETE can mark the ID before the stream supplies the original sequence.
+        if let deletedSeq { machine.retireEcho(deletedSeq: deletedSeq) }
+        guard !machine.deletedEventIDs.contains(eventID) else { return }
+        machine.deleteMessage(eventID)
+        detachedHistory?.transcript.deleteMessage(eventID)
+        reactions.snapshot([], for: eventID, asOf: Int.max)
+        if replyingTo?.eventId == eventID { cancelReply() }
+        if pendingMessageID == eventID { pendingMessageID = nil }
+        if searchMatches.contains(where: { $0.eventId == eventID }) {
+            closeSearch()
+        } else if scrollTargetEventID == eventID {
+            focusSearchEvent(nil)
+        }
+        onMessageDeleted?()
+    }
+
     private(set) var reactionsClosed = false
     private(set) var reactionsAvailable = false
 
@@ -248,7 +285,8 @@ final class ConversationModel {
         var nextAfterSeq: Int
         var transcript: TurnStateMachine
 
-        init(events: [ConversationEvent], hasOlder: Bool, hasNewer: Bool, nextAfterSeq: Int) {
+        init(events: [ConversationEvent], hasOlder: Bool, hasNewer: Bool, nextAfterSeq: Int,
+             deleted: Set<String> = []) {
             var seen: Set<Int> = []
             self.events = events.sorted { ($0.seq ?? 0) < ($1.seq ?? 0) }.filter { event in
                 guard let seq = event.seq else { return false }
@@ -259,6 +297,7 @@ final class ConversationModel {
             self.nextAfterSeq = nextAfterSeq
             var transcript = TurnStateMachine()
             for event in self.events { transcript.apply(event) }
+            for id in deleted { transcript.deleteMessage(id) }
             self.transcript = transcript
         }
     }
@@ -333,6 +372,7 @@ final class ConversationModel {
 
     /// Starts a reply to a message of this thread.
     func startReply(to message: QuotedMessage) {
+        guard !machine.deletedEventIDs.contains(message.eventId) else { return }
         replyingTo = message
         if sendFailure == .replyTargetGone {
             sendFailure = nil
@@ -978,9 +1018,9 @@ final class ConversationModel {
                 do {
                     let page = try await history(conversationId: open.conversationId, beforeSeq: beforeSeq)
                     guard !Task.isCancelled else { return .retry }
-                    applyReactions(page)
                     let events = backwardEvents(page, beforeSeq: beforeSeq)
                     for event in events { applyThreadEvent(event) }
+                    applyPageUpdates(page, in: open.conversationId)
                     oldestLoadedSeq = events.first?.seq
                     hasOlderHistory = page.hasMore && oldestLoadedSeq != nil
                     lastAppliedSeq = page.nextAfterSeq
@@ -1229,7 +1269,7 @@ final class ConversationModel {
         do {
             let page = try await history(conversationId: conversationId, beforeSeq: beforeSeq)
             guard !Task.isCancelled, oldestLoadedSeq == beforeSeq else { return }
-            applyReactions(page)
+            applyPageUpdates(page, in: conversationId)
             let events = backwardEvents(page, beforeSeq: beforeSeq)
             if let oldest = events.first?.seq {
                 machine.prependHistory(events)
@@ -1323,13 +1363,17 @@ final class ConversationModel {
         return false
     }
 
-    private func applyReactions(_ page: CatchUpResponse) {
+    private func applyPageUpdates(_ page: CatchUpResponse, in conversationID: String) {
         if page.reactionsAsOfSeq != nil { reactionsAvailable = true }
         reactions.apply(page)
+        for event in page.events {
+            if let deletion = event.deletion, deletion.conversationId == conversationID {
+                removeMessage(deletion.eventId, deletedSeq: deletion.seq)
+            }
+        }
     }
 
     private func apply(_ page: CatchUpResponse) {
-        applyReactions(page)
         if page.gap != nil {
             // Comes first in the response and is rendered first: history expired beneath the
             // cursor, and the separator is how the person finds out.
@@ -1338,6 +1382,7 @@ final class ConversationModel {
         for event in page.events {
             applyThreadEvent(event)
         }
+        if let conversationId { applyPageUpdates(page, in: conversationId) }
     }
 
     @discardableResult
@@ -1350,6 +1395,10 @@ final class ConversationModel {
     }
 
     private func applyLive(_ event: ConversationEvent) {
+        if let deletion = event.deletion {
+            guard deletion.conversationId == conversationId else { return }
+            removeMessage(deletion.eventId, deletedSeq: deletion.seq)
+        }
         if let update = event.reactionUpdate, let seq = event.seq {
             reactionsAvailable = true
             reactions.apply(update, seq: seq)
@@ -1423,9 +1472,9 @@ extension ConversationModel {
         requestSearch { generation in
             let page = try await self.fetchMatches(query, conversationId: conversationId, beforeSeq: nil)
             guard self.isCurrentSearch(generation) else { return }
-            self.searchMatches = page.matches
+            self.searchMatches = page.matches.filter { !self.machine.deletedEventIDs.contains($0.eventId) }
             self.hasOlderMatches = page.hasMore && !page.matches.isEmpty
-            if !page.matches.isEmpty {
+            if !self.searchMatches.isEmpty {
                 try await self.showMatch(at: 0, generation: generation, conversationId: conversationId)
             }
         }
@@ -1443,7 +1492,7 @@ extension ConversationModel {
             requestSearch { generation in
                 let page = try await self.fetchMatches(query, conversationId: conversationId, beforeSeq: before)
                 guard self.isCurrentSearch(generation) else { return }
-                let older = page.matches.filter { $0.seq < before }
+                let older = page.matches.filter { $0.seq < before && !self.machine.deletedEventIDs.contains($0.eventId) }
                 self.hasOlderMatches = page.hasMore && !older.isEmpty
                 self.searchMatches += older
                 if self.searchMatches.indices.contains(index) {
@@ -1474,12 +1523,12 @@ extension ConversationModel {
                 self.searchError = true
                 return
             }
-            self.applyReactions(page)
+            self.applyPageUpdates(page, in: conversationId)
             let updated = DetachedHistory(
                 events: older ? page.events + history.events : history.events + page.events,
                 hasOlder: older ? page.hasMore && !page.events.isEmpty : history.hasOlder,
                 hasNewer: older ? history.hasNewer : page.hasMore && !page.events.isEmpty,
-                nextAfterSeq: older ? history.nextAfterSeq : page.nextAfterSeq
+                nextAfterSeq: older ? history.nextAfterSeq : page.nextAfterSeq, deleted: self.machine.deletedEventIDs
             )
             if !older, let liveFirst = self.machine.firstEventSeq, updated.nextAfterSeq >= liveFirst {
                 let prefix = updated.events.filter { ($0.seq ?? liveFirst) < liveFirst }
@@ -1525,10 +1574,10 @@ extension ConversationModel {
                 )
             }
             guard isCurrentSearch(generation) else { return }
-            applyReactions(page)
+            applyPageUpdates(page, in: conversationId)
             let window = DetachedHistory(
                 events: page.events, hasOlder: page.hasOlder == true, hasNewer: page.hasNewer == true,
-                nextAfterSeq: page.nextAfterSeq
+                nextAfterSeq: page.nextAfterSeq, deleted: machine.deletedEventIDs
             )
             guard window.transcript.containsSearchEvent(eventID) else {
                 throw FleetAPIError.unexpectedStatus(404)

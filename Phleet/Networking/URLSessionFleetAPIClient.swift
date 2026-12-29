@@ -253,6 +253,19 @@ final class URLSessionFleetAPIClient: FleetAPIClient {
         )
     }
 
+    func deleteMessage(origin: URL, accessToken: String, conversationId: String, eventId: String) async throws {
+        let path = "/v1/conversations/" + escaped(conversationId) + "/events/" + escaped(eventId)
+        let request = Self.request(
+            url: try Self.routeURL(origin: origin, path: path),
+            method: "DELETE", accessToken: accessToken, serviceToken: serviceToken
+        )
+        do {
+            _ = try await checkedData(request)
+        } catch FleetAPIError.refused(.unknown("event_not_found"), 404, _) {
+            // Another participant already removed it. A missing conversation is not success.
+        }
+    }
+
     func setReaction(origin: URL, accessToken: String, conversationId: String,
                      eventId: String, emoji: String, add: Bool) async throws -> ReactionsResponse {
         let path = "/v1/conversations/" + escaped(conversationId) + "/events/" + escaped(eventId) + "/reactions"

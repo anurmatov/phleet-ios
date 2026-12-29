@@ -8,6 +8,11 @@ import Foundation
 /// opens a socket, and the suite passes with the runner offline.
 final class FakeFleetAPI: FleetAPIClient {
 
+    var deletionError: FleetAPIError?
+    func deleteMessage(origin: URL, accessToken: String, conversationId: String, eventId: String) async throws {
+        if let deletionError { throw deletionError }
+    }
+
     func linkPreview(origin: URL, accessToken: String, url: URL) async -> LinkPreview? {
         LinkPreview(url: url, title: "Example")
     }

@@ -92,6 +92,91 @@ final class CatchUpTests: XCTestCase {
         )
     }
 
+    func testLiveDeletionClearsDraftAndQuoteAndSurvivesReconnect() async throws {
+        let api = FakeFleetAPI()
+        let original = TestEvent.text("first", seq: 40, text: "Original", eventId: "original")
+        let reply = ConversationEvent(
+            eventId: "reply", seq: 41, kind: .submissionText, identity: EventIdentity(submissionId: "second"),
+            payload: .submissionText(SubmissionTextPayload(text: "Reply", replyToEventId: "original"))
+        )
+        let deletion = try JSONDecoder().decode(ConversationEvent.self, from: Data("""
+        {"kind":"event.deleted","eventId":"notice","seq":42,
+         "payload":{"conversationId":"conversation-1","eventId":"original","seq":40}}
+        """.utf8))
+        XCTAssertEqual(deletion.kind, .eventDeleted)
+        XCTAssertEqual(deletion.deletion?.seq, 40)
+        api.openResults = [.success(open(nextSeq: 42)), .success(open(nextSeq: 43))]
+        api.historyResults = [.success(page(events: [original, reply], nextAfterSeq: 41))]
+        api.catchUpResults = [
+            .success(page(nextAfterSeq: 41)), .success(page(nextAfterSeq: 41)),
+            .success(page(events: [original, deletion], nextAfterSeq: 42))
+        ]
+        let stream = FakeConversationStream(scripts: [
+            closingScript(nextSeq: 42), closingScript([deletion], nextSeq: 42), closingScript(nextSeq: 43)
+        ])
+        let model = makeModel(api: api, stream: stream)
+        var invalidations = 0
+        model.onMessageDeleted = { invalidations += 1 }
+        _ = await model.runOnce()
+        let message = try XCTUnwrap(model.machine.message(eventId: "original"))
+        model.startReply(to: message)
+        _ = await model.runOnce()
+        XCTAssertNil(model.replyingTo)
+        XCTAssertNil(model.machine.message(eventId: "original"))
+        let record = try XCTUnwrap(model.machine.record("second"))
+        XCTAssertEqual(model.machine.quoted(for: record)?.isDeleted, true)
+        XCTAssertEqual(model.lastAppliedSeq, 42)
+        _ = await model.runOnce()
+        XCTAssertEqual(invalidations, 1)
+        XCTAssertNil(model.machine.message(eventId: "original"))
+        var replay = model.machine
+        replay.prependHistory([original])
+        XCTAssertNil(replay.message(eventId: "original"))
+        XCTAssertEqual(replay.message(eventId: "reply")?.text, "Reply")
+    }
+
+    func testLocalDeletePreservesMessageOnFailureAndKeepsTurnClosedOnSuccess() async throws {
+        let api = FakeFleetAPI()
+        let prompt = TestEvent.text("first", seq: 40, text: "Question")
+        let final = TestEvent.final("first", seq: 41, text: "Answer")
+        api.openResults = [.success(open(nextSeq: 42))]
+        api.historyResults = [.success(page(events: [prompt, final], nextAfterSeq: 41))]
+        let model = makeModel(api: api, stream: FakeConversationStream(scripts: [closingScript(nextSeq: 42)]))
+        _ = await model.runOnce()
+        model.startReply(to: try XCTUnwrap(model.machine.message(eventId: final.eventId)))
+        for error in [FleetAPIError.refused(.unauthorized, status: 403, message: nil), .transport("offline")] {
+            api.deletionError = error
+            await model.deleteMessage(final.eventId)
+            XCTAssertNotNil(model.deleteFailure)
+            XCTAssertNotNil(model.machine.message(eventId: final.eventId))
+            XCTAssertNotNil(model.replyingTo)
+            model.deleteFailure = nil
+        }
+        api.deletionError = nil
+        await model.deleteMessage(final.eventId)
+        XCTAssertNil(model.replyingTo)
+        XCTAssertNil(model.machine.message(eventId: final.eventId))
+        XCTAssertEqual(model.machine.record("first")?.text, "Question")
+        XCTAssertFalse(model.machine.hasRunningTurn)
+        var replay = model.machine
+        replay.prependHistory([TestEvent.text("earlier", seq: 39, text: "Older")])
+        XCTAssertNil(replay.message(eventId: final.eventId))
+    }
+
+    func testDeleteVisibilityUsesRoleAndMessageAuthor() {
+        let me = ConversationActor(kind: "user", id: "reader", name: "Reader")
+        let own = QuotedMessage(eventId: "one", author: .you, text: "", actor: me)
+        let direct = QuotedMessage(eventId: "two", author: .you, text: "")
+        let answer = QuotedMessage(eventId: "three", author: .agent, text: "")
+        XCTAssertTrue(own.canDelete(owner: false, inRoom: true, principalID: "reader"))
+        XCTAssertFalse(own.canDelete(owner: false, inRoom: true, principalID: "other"))
+        XCTAssertFalse(direct.canDelete(owner: false, inRoom: true, principalID: nil))
+        XCTAssertTrue(direct.canDelete(owner: false, inRoom: false, principalID: nil))
+        XCTAssertFalse(answer.canDelete(owner: false, inRoom: false, principalID: "reader"))
+        XCTAssertTrue(answer.canDelete(owner: true, inRoom: false, principalID: "reader"))
+        XCTAssertTrue(own.canDelete(owner: true, inRoom: true, principalID: "other"))
+    }
+
     func testPermalinkWaitsForOpenAndUsesDetachedHistoryOnlyForMissingEvents() async {
         let api = FakeFleetAPI()
         let live = TestEvent.text("recent", seq: 900, text: "Live")
@@ -729,6 +814,45 @@ final class CatchUpTests: XCTestCase {
             acceptedSeq: acceptedSeq,
             protocolVersion: ProtocolVersion.current
         )
+    }
+
+    func testDeletionRetiresEchoWithoutSubmissionTextInEitherReceiptOrder() async throws {
+        let deletion = try ConversationEvent.decode(from: Data("""
+        {"kind":"event.deleted","eventId":"notice","seq":45,
+         "payload":{"conversationId":"conversation-1","eventId":"missed","seq":41}}
+        """.utf8))
+
+        for receiptFirst in [true, false] {
+            let api = FakeFleetAPI()
+            api.submitResults = [.success(receipt("local-1", acceptedSeq: 41))]
+            if !receiptFirst {
+                // The retry returns the receipt only after the live deletion.
+                api.submitResults.insert(.failure(FleetAPIError.transport("response lost")), at: 0)
+            }
+            api.catchUpResults = [
+                .success(page(nextAfterSeq: 40)),
+                .success(page(events: receiptFirst ? [deletion] : [], nextAfterSeq: receiptFirst ? 45 : 40))
+            ]
+            let stream = FakeConversationStream(scripts: [
+                closingScript(), closingScript(receiptFirst ? [] : [deletion])
+            ])
+            let model = makeModel(api: api, stream: stream, identifiers: ["local-1", "key-1"])
+            _ = await model.runOnce()
+            _ = await model.send("hello")
+            XCTAssertNotNil(model.machine.record("local-1"))
+            _ = await model.runOnce()
+            if !receiptFirst {
+                XCTAssertNotNil(model.machine.record("local-1"), "no receipt yet to identify the echo")
+                await model.retrySend(submissionId: "local-1")
+            }
+            XCTAssertEqual(model.lastAppliedSeq, 45)
+            XCTAssertNil(model.machine.record("local-1"))
+            XCTAssertTrue(model.machine.entries.isEmpty)
+            var replay = model.machine
+            replay.prependHistory([TestEvent.text("older", seq: 39, text: "hello")])
+            XCTAssertEqual(replay.entries, [.submission("older")])
+            XCTAssertNil(replay.record("local-1"))
+        }
     }
 
     func testASendJoinsItsDurableRowWhenItsReceiptArrivesFirst() async {

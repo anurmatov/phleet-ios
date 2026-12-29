@@ -298,6 +298,23 @@ final class ConversationSmokeTests: XCTestCase {
         )
     }
 
+    func testMessageFooterOffersDeleteWithConfirmation() {
+        let app = launchAndOpenTheThread()
+        let composer = element(in: app, .conversationComposer)
+        composer.tap()
+        composer.typeText("Keep this message")
+        element(in: app, .conversationSend).tap()
+
+        XCTAssertTrue(element(in: app, .conversationReplyBody).waitForExistence(timeout: 30))
+        let delete = app.buttons.matching(identifier: "conversation.deleteMessage").firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        let alert = app.alerts["Delete message?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(element(in: app, .conversationMessageBody).exists)
+    }
+
     /// A long press on a message body raises the system edit menu.
     ///
     /// That menu is the observable half of `.textSelection(.enabled)`: it is the selection's own

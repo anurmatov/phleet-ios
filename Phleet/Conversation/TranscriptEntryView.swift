@@ -82,9 +82,7 @@ private struct ToolChipFlow: Layout {
 /// sentence. What it buys is the ability to reach a single body — which is the whole point of
 /// selection, and the same thing a sighted person gets from a long press.
 ///
-/// There is deliberately **no** `.contextMenu` on the bodies: it claims the long press that
-/// selection needs. Copy-the-whole-block stays reachable two ways — Select All in the system
-/// menu the selection itself raises, and a named accessibility action for VoiceOver.
+/// Keep message actions in the footer so a long press selects text.
 ///
 /// The `outcome_unknown` panel is a sibling rather than a child: it carries an action.
 struct TranscriptEntryView: View {
@@ -103,6 +101,8 @@ struct TranscriptEntryView: View {
     var onOpenQuote: ((String) -> Void)?
     /// Starts a reply to one of this row's messages. `nil` where replying is not offered.
     var onReply: ((QuotedMessage) -> Void)?
+    var deleteSubmission: ((String) -> Void)?
+    var deleteReply: ((String) -> Void)?
     var speech: ConversationSpeech?
     var highlightedEventID: String?
     var quoteScrollEventID: String?
@@ -130,7 +130,7 @@ struct TranscriptEntryView: View {
         VStack(alignment: .leading, spacing: 8) {
             content
 
-            if case .outcomeUnknown(let reason) = record.state {
+            if !record.textDeleted, case .outcomeUnknown(let reason) = record.state {
                 OutcomeUnknownView(reason: reason, sendAgain: sendAgain)
             }
         }
@@ -141,7 +141,7 @@ struct TranscriptEntryView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if sender != .agent {
+            if sender != .agent && !record.textDeleted {
                 ShareOfWidth(share: sender.widthShare) {
                     VStack(alignment: sender.side, spacing: 6) {
                         // The reader's own message needs no name: its side and its colour say whose it is.
@@ -161,8 +161,8 @@ struct TranscriptEntryView: View {
                 .modifier(TranscriptEventTarget(eventID: record.textEventId, highlighted: highlightedEventID))
             }
 
-            if !isRoom || record.actor == nil || record.textEventId != nil
-                || (!record.state.ownsProgressIndicator && record.reply == nil) {
+            if !record.textDeleted && (!isRoom || record.actor == nil || record.textEventId != nil
+                || (!record.state.ownsProgressIndicator && record.reply == nil)) {
                 stateRow
             }
 
@@ -257,12 +257,14 @@ struct TranscriptEntryView: View {
                 IncomingMessageFooter(
                     at: record.sentAt, eventID: eventId,
                     onReply: replyToMessage,
-                    addReaction: addReaction?(eventId)
+                    addReaction: addReaction?(eventId),
+                    onDelete: deleteSubmission
                 )
             } else {
                 MessageFooterRow(side: sender.side) {
                     if let eventId = record.textEventId {
                         CopyMessageLinkButton(eventID: eventId)
+                        if let deleteSubmission { DeleteMessageButton { deleteSubmission(eventId) } }
                         addReaction?(eventId)
                     }
                     if let replyToMessage { ReplyButton(action: replyToMessage) }
@@ -345,7 +347,8 @@ struct TranscriptEntryView: View {
             avatar: senderAvatar?(reply.actor, true),
             reactions: reactionRow?(reply.id),
             addReaction: addReaction?(reply.id),
-            onReply: onReply
+            onReply: onReply,
+            onDelete: deleteReply
         )
     }
 
@@ -425,7 +428,10 @@ struct TranscriptEntryView: View {
                     .foregroundStyle(.secondary)
             }
             reactionRow?(said.id)
-            IncomingMessageFooter(at: said.at, eventID: said.id, onReply: replyAction(to: said), addReaction: addReaction?(said.id))
+            IncomingMessageFooter(
+                at: said.at, eventID: said.id, onReply: replyAction(to: said),
+                addReaction: addReaction?(said.id), onDelete: deleteReply
+            )
         }
         .padding(.leading, 10)
         .overlay(alignment: .leading) {
@@ -531,7 +537,9 @@ struct QuotedMessageView: View {
     var onOpenQuote: ((String) -> Void)?
 
     var body: some View {
-        if let onOpenQuote, !quoted.text.isEmpty {
+        if quoted.isDeleted {
+            Text("Deleted message").font(.caption.italic()).foregroundStyle(.secondary)
+        } else if let onOpenQuote, !quoted.text.isEmpty {
             Button { onOpenQuote(quoted.eventId) } label: { card }
                 .buttonStyle(.plain)
         } else {

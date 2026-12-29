@@ -68,6 +68,8 @@ struct LinkPreview: Decodable, Equatable, Sendable {
 protocol FleetAPIClient {
     func linkPreview(origin: URL, accessToken: String, url: URL) async -> LinkPreview?
 
+    func deleteMessage(origin: URL, accessToken: String, conversationId: String, eventId: String) async throws
+
     func setReaction(origin: URL, accessToken: String, conversationId: String,
                      eventId: String, emoji: String, add: Bool) async throws -> ReactionsResponse
 
@@ -189,6 +191,10 @@ protocol FleetAPIClient {
 }
 
 extension FleetAPIClient {
+    func deleteMessage(origin: URL, accessToken: String, conversationId: String, eventId: String) async throws {
+        throw FleetAPIError.unexpectedStatus(501)
+    }
+
     func linkPreview(origin: URL, accessToken: String, url: URL) async -> LinkPreview? { nil }
 
     func setReaction(origin: URL, accessToken: String, conversationId: String,

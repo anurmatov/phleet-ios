@@ -132,6 +132,23 @@ struct MessageSenderHeader: View {
     }
 }
 
+/// Opens the confirmation alert; tapping this button alone never deletes a message.
+struct DeleteMessageButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "trash")
+                .imageScale(.small)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("conversation.deleteMessage")
+        .accessibilityLabel("Delete message")
+    }
+}
+
 /// What is under a message, in one row. At accessibility sizes, where a row cannot fit, its parts
 /// go one under the other.
 struct MessageFooterRow<Content: View>: View {
@@ -156,6 +173,7 @@ struct IncomingMessageFooter: View {
     var listen: SpeechPlaybackButton?
     var onReply: (() -> Void)?
     var addReaction: AddReactionButton?
+    var onDelete: ((String) -> Void)?
 
     var body: some View {
         MessageFooterRow(side: .leading) {
@@ -166,6 +184,7 @@ struct IncomingMessageFooter: View {
             }
             listen
             CopyMessageLinkButton(eventID: eventID)
+            if let onDelete { DeleteMessageButton { onDelete(eventID) } }
             if let onReply { ReplyButton(action: onReply) }
             addReaction
         }
@@ -233,6 +252,7 @@ struct AgentReplyView: View {
     var reactions: MessageReactionsView?
     var addReaction: AddReactionButton?
     var onReply: ((QuotedMessage) -> Void)?
+    var onDelete: ((String) -> Void)?
 
     var body: some View {
         ShareOfWidth(share: MessageSender.agent.widthShare) {
@@ -274,7 +294,8 @@ struct AgentReplyView: View {
                     at: reply.at, eventID: reply.id,
                     listen: SpeechPlaybackButton(reply: reply, speech: speech),
                     onReply: replyAction,
-                    addReaction: addReaction
+                    addReaction: addReaction,
+                    onDelete: onDelete
                 )
             }
         }
