@@ -21,10 +21,11 @@ final class ConversationSpeech {
     }
 
     enum Failure: Equatable {
-        case permission, dictation, playback
+        case permission, dictation, playback, missingPack
 
         var message: String.LocalizationValue {
             switch self {
+            case .missingPack: "Download a language pack in Settings → Voice dictation."
             case .permission: "conversation.speech.permissionDenied"
             case .dictation: "conversation.speech.dictationFailed"
             case .playback: "conversation.speech.playbackFailed"
@@ -47,6 +48,68 @@ final class ConversationSpeech {
         self.audio = audio
         self.transcribe = transcribe
         self.synthesize = synthesize
+    }
+
+    private(set) var preview: DictationPreview?
+    @ObservationIgnored private var capture: LocalCapture?
+
+    func startLocal(_ settings: DictationSettings, append: @escaping (String) -> Void) {
+        guard preview == nil else { return }
+        cancel()
+        let languages = settings.installed.flatMap(\.languages)
+        guard !languages.isEmpty else { fail(.missingPack); return }
+        let language = settings.language
+        let scripted = settings.scripted
+        let packs = settings.packs
+        preview = DictationPreview()
+        state = .requestingPermission
+        work = Task { [weak self] in
+            guard let self else { return }
+            if !scripted {
+                let allowed = await audio.requestPermission()
+                guard !Task.isCancelled else { return }
+                guard allowed else { fail(.permission); return }
+            }
+            do {
+                try Task.checkCancellation()
+                let input: LocalCapture = scripted ? ScriptedCapture() : MicrophoneCapture()
+                capture = input
+                let stream = try input.start()
+                state = .recording
+                let text = try await Self.recognize(stream, packs: packs, scripted: scripted,
+                                                    candidates: languages, language: language) { [weak self] value in
+                    if !Task.isCancelled { self?.preview = value }
+                }
+                guard !Task.isCancelled, state == .transcribing else { return }
+                preview = nil
+                state = .idle
+                if !text.isEmpty { append(text) }
+            } catch {
+                if !Task.isCancelled { fail(.dictation) }
+            }
+        }
+    }
+
+    private nonisolated static func recognize(
+        _ stream: PCMStream, packs: SpeechPacks, scripted: Bool, candidates: [String], language: String,
+        update: @MainActor (DictationPreview) -> Void
+    ) async throws -> String {
+        let decoder: LocalDecoder = scripted ? ScriptedDecoder() : TinyDecoder(packs: packs)
+        var recognition = LocalRecognition(decoder: decoder, candidates: candidates, language: language)
+        for try await samples in stream {
+            try Task.checkCancellation()
+            try recognition.push(samples)
+            await update(recognition.preview)
+        }
+        try Task.checkCancellation()
+        return try recognition.finish()
+    }
+
+    func finishLocal() {
+        guard preview != nil, state == .recording else { return }
+        state = .transcribing
+        capture?.stop()
+        capture = nil
     }
 
     func isListening(to id: String) -> Bool {
@@ -138,6 +201,9 @@ final class ConversationSpeech {
     func cancel() {
         work?.cancel()
         work = nil
+        capture?.stop()
+        capture = nil
+        preview = nil
         audio.cancelRecording()
         audio.stopPlayback()
         state = .idle

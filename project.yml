@@ -42,15 +42,26 @@ targets:
       # Compile the provider loader and the sheet into the app so app-hosted tests exercise the same code.
       - path: PhleetShare/SharedItems.swift
       - path: PhleetShare/ShareView.swift
+      - path: docs/TinyASR.txt
+        buildPhase: resources
       - path: Phleet/PrivacyInfo.xcprivacy
         buildPhase: resources
     # Both extensions are embedded in the app. XcodeGen adds the embed phase for an
     # app-extension dependency on its own.
     dependencies:
+      - framework: .tools/tinyasr/TinyASR.xcframework
+        embed: false
+      - sdk: libz.tbd
       - target: PhleetWidgets
       - target: PhleetShare
+    postBuildScripts:
+      - name: Reject bundled speech models
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/scripts/check-no-speech-models.sh" "$BUILT_PRODUCTS_DIR/$WRAPPER_NAME"
     settings:
       base:
+        SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/.tools/tinyasr/include"
         PRODUCT_BUNDLE_IDENTIFIER: com.anvarlab.phleet
         INFOPLIST_FILE: Phleet/Info.plist
         GENERATE_INFOPLIST_FILE: "NO"
@@ -189,6 +200,7 @@ targets:
       - target: Phleet
     settings:
       base:
+        SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/.tools/tinyasr/include"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Phleet.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Phleet"
         BUNDLE_LOADER: "$(TEST_HOST)"
         GENERATE_INFOPLIST_FILE: "YES"

@@ -43,6 +43,8 @@ struct ControlConnectionView: View {
                     ProfileAvatarSection(store: avatars, fallbackID: appEnvironment.chat?.principalId)
                 }
 
+                DictationSection(settings: appEnvironment.dictation)
+
                 if let push {
                     PushNotificationsSection(model: push)
                 }

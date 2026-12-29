@@ -100,6 +100,11 @@ content_group2_findings() {
     while IFS= read -r url; do
         [ -n "$url" ] || continue
         host="$(host_of_url "$url")"
+        # Public download origin for the pinned, hash-verified dictation packs only.
+        if [[ "$file" == Phleet/Dictation/DictationSettings.swift &&
+              "$url" == https://huggingface.co/TelegramMessenger/TinyASR/resolve/*/models/ ]]; then
+            continue
+        fi
         if [ -z "$host" ] || ! host_allowed "$host"; then
             printf '%s: absolute URL with host %s\n' "$file" "${host:-<empty>}"
             found=1

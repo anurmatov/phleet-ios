@@ -152,4 +152,5 @@ install_xcodegen() {
 
 verify_xcode
 install_xcodegen
+if [ "$(uname -s)" = Darwin ]; then ./scripts/build-tinyasr.sh; fi
 printf 'bootstrap.sh: ready\n'

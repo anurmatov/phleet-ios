@@ -315,6 +315,34 @@ final class ConversationSmokeTests: XCTestCase {
         XCTAssertTrue(element(in: app, .conversationMessageBody).exists)
     }
 
+    func testLocalDictationPreviewsCancelsAndFinishesIntoExistingDraft() {
+        let app = SignIn.launch()
+        element(in: app, .fleetConnection).tap()
+        let local = app.buttons["On-device TinyASR"]
+        XCTAssertTrue(local.waitForExistence(timeout: 15))
+        local.tap()
+        element(in: app, .connectionDone).tap()
+        openThread(with: "Scripted builder", in: app)
+        let composer = element(in: app, .conversationComposer)
+        XCTAssertTrue(composer.waitForExistence(timeout: 30))
+        composer.tap()
+        composer.typeText("Existing")
+        for cancel in [true, false] {
+            let mic = element(in: app, .dictationMic)
+            XCTAssertTrue(mic.waitForExistence(timeout: 10))
+            mic.tap()
+            let partial = element(in: app, .dictationPartial)
+            let update = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'preview'"), object: partial)
+            wait(for: [update], timeout: 15)
+            XCTAssertEqual(element(in: app, .dictationCommitted).label, "Live")
+            XCTAssertEqual(composer.value as? String, "Existing")
+            element(in: app, cancel ? .dictationCancel : .dictationDone).tap()
+            XCTAssertTrue(mic.waitForExistence(timeout: 10))
+            XCTAssertEqual(composer.value as? String, cancel ? "Existing" : "Existing Live dictation")
+        }
+        XCTAssertFalse(element(in: app, .conversationMessageBody).exists)
+    }
+
     /// A long press on a message body raises the system edit menu.
     ///
     /// That menu is the observable half of `.textSelection(.enabled)`: it is the selection's own
