@@ -126,11 +126,12 @@ final class SignInEnvironmentTests: XCTestCase {
             launchArguments: [LaunchArguments.scriptedBackend], launchEnvironment: [:]
         )
         XCTAssertTrue(app.isOwner)
-        XCTAssertFalse(app.dictation.local)
-        app.dictation.local = true
+        XCTAssertTrue(app.dictation.local)
+        app.dictation.local = false
         app.avatars?.onSessionRole?(.member)
         XCTAssertFalse(app.isOwner)
-        XCTAssertTrue(app.dictation.local)
+        XCTAssertFalse(app.dictation.local)
+        app.dictation.local = true
         app.dictation.language = "uk"
         app.avatars?.onSessionRole?(.owner)
         XCTAssertEqual(app.dictation.language, "uk")

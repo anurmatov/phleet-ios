@@ -8,6 +8,19 @@ protocol LocalCapture: AnyObject {
     func stop()
 }
 
+// AVAudioConverter requests input synchronously. Each conversion owns one
+// buffer, consumed at most once before the audio tap returns.
+private final class ConverterInput: @unchecked Sendable {
+    private var buffer: AVAudioPCMBuffer?
+
+    init(_ buffer: AVAudioPCMBuffer) { self.buffer = buffer }
+
+    func take() -> AVAudioPCMBuffer? {
+        defer { buffer = nil }
+        return buffer
+    }
+}
+
 @MainActor
 final class MicrophoneCapture: LocalCapture {
     private let engine = AVAudioEngine()
@@ -42,12 +55,11 @@ final class MicrophoneCapture: LocalCapture {
                 output.finish(throwing: RecognitionError.capture)
                 return
             }
-            var supplied = false
+            let source = ConverterInput(input)
             let status = converter.convert(to: pcm, error: nil) { _, flag in
-                if supplied { flag.pointee = .noDataNow; return nil }
-                supplied = true
-                flag.pointee = .haveData
-                return input
+                let buffer = source.take()
+                flag.pointee = buffer == nil ? .noDataNow : .haveData
+                return buffer
             }
             guard status != .error, let channel = pcm.floatChannelData?[0] else {
                 output.finish(throwing: RecognitionError.capture)

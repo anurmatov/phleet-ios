@@ -84,7 +84,10 @@ final class LocalDictationTests: XCTestCase {
         packs.digest = { _ in hash }
         let prefs = InMemoryPreferenceStore()
         let settings = DictationSettings(preferences: prefs, packs: packs)
-        XCTAssertFalse(settings.local)
+        XCTAssertTrue(settings.local)
+        XCTAssertTrue(settings.installed.isEmpty)
+        settings.local = false
+        XCTAssertFalse(DictationSettings(preferences: prefs, packs: packs).local)
         settings.local = true
         await settings.change(.english)
         XCTAssertEqual(settings.installed, [.english])

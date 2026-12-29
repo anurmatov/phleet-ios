@@ -106,7 +106,7 @@ final class DictationSettings {
     let packs: SpeechPacks
     let scripted: Bool
     private let preferences: PreferenceStore
-    var local: Bool { didSet { preferences.setBool(local, forKey: "dictation.local") } }
+    var local: Bool { didSet { preferences.setBool(!local, forKey: "dictation.server") } }
     var language: String { didSet { preferences.setString(language, forKey: "dictation.language") } }
     private(set) var installed: [SpeechAsset]
     private(set) var progress: String?
@@ -116,7 +116,7 @@ final class DictationSettings {
         self.preferences = preferences
         self.packs = packs
         self.scripted = scripted
-        local = preferences.bool(forKey: "dictation.local")
+        local = !preferences.bool(forKey: "dictation.server")
         let available = scripted ? [SpeechAsset.english] : packs.installed
         installed = available
         let saved = preferences.string(forKey: "dictation.language") ?? ""
