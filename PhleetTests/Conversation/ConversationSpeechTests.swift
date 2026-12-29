@@ -4,6 +4,38 @@ import XCTest
 
 @MainActor
 final class ConversationSpeechTests: XCTestCase {
+    func testLocalCancelDiscardsPreviewAndDoneAppendsOnlyOnce() async throws {
+        let settings = DictationSettings(preferences: InMemoryPreferenceStore(), scripted: true)
+        settings.local = true
+        let speech = ConversationSpeech(audio: FakeConversationAudio(), transcribe: { _ in
+            XCTFail("Local audio must never go to the server")
+            return ""
+        }, synthesize: { _ in Data() })
+        var draft = "Existing"
+        for cancel in [true, false] {
+            speech.startLocal(settings) { draft += " " + $0 }
+            for _ in 0..<200 where speech.preview?.committed != "Live" {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(speech.preview?.committed, "Live")
+            XCTAssertFalse(speech.preview?.partial.isEmpty ?? true)
+            XCTAssertEqual(draft, "Existing")
+            if cancel {
+                speech.cancel()
+                XCTAssertNil(speech.preview)
+            } else {
+                speech.finishLocal()
+                speech.finishLocal()
+            }
+        }
+        for _ in 0..<200 where speech.state != .idle { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(draft, "Existing Live dictation")
+        XCTAssertNil(speech.preview)
+        await settings.change(.english)
+        speech.startLocal(settings) { _ in XCTFail("Missing models must not change the draft") }
+        XCTAssertEqual(speech.failure, .missingPack)
+    }
+
     func testDictationStopsBeforeUploadingAndAppendsToDraft() async {
         let audio = FakeConversationAudio()
         var draft = "Existing"

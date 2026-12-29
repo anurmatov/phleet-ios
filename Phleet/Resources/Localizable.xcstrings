@@ -968,6 +968,94 @@
         }
       }
     },
+    "a11y.dictation.cancel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel dictation"
+          }
+        }
+      }
+    },
+    "a11y.dictation.committed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recognized words"
+          }
+        }
+      }
+    },
+    "a11y.dictation.done" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finish dictation"
+          }
+        }
+      }
+    },
+    "a11y.dictation.engine" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice dictation engine"
+          }
+        }
+      }
+    },
+    "a11y.dictation.language" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Language"
+          }
+        }
+      }
+    },
+    "a11y.dictation.mic" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictate on device"
+          }
+        }
+      }
+    },
+    "a11y.dictation.pack" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Language pack"
+          }
+        }
+      }
+    },
+    "a11y.dictation.partial" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Current hypothesis"
+          }
+        }
+      }
+    },
     "a11y.eventReader.copy" : {
       "comment" : "Spoken label for the button that copies a complete value exactly as stored.",
       "extractionState" : "manual",

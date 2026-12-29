@@ -84,6 +84,7 @@ final class AppEnvironment {
     let controlStream: ControlLiveStream
     let controlLogStream: AgentLogStream
     let pushSystem: PushSystem
+    let dictation: DictationSettings
     let preferences: PreferenceStore
     /// Nudges the widget when what it shows is known to have changed.
     let glance: GlanceRefresher
@@ -144,6 +145,7 @@ final class AppEnvironment {
         self.glance = glance ?? (double == nil ? WidgetGlanceRefresher() : NoGlanceRefresher())
         let preferenceStore = preferences ?? double?.preferences ?? UserDefaultsPreferenceStore()
         self.preferences = preferenceStore
+        self.dictation = DictationSettings(preferences: preferenceStore, scripted: double != nil)
         self.widgetPreferences = double == nil && preferences == nil ? .shared : .init(defaults: nil)
         self.ownerConfirmation = OwnerConfirmation(
             check: ownerCheck ?? double?.ownerCheck ?? SystemOwnerCheck(),

@@ -119,6 +119,24 @@ final class SignInEnvironmentTests: XCTestCase {
         XCTAssertNil(try store.load())
     }
 
+    func testDeviceDictationChoiceIsAvailableToBothRoles() {
+        let store = InMemoryCredentialStore(credential: .fixture)
+        let app = AppEnvironment(
+            credentialStore: store, preferences: InMemoryPreferenceStore(),
+            launchArguments: [LaunchArguments.scriptedBackend], launchEnvironment: [:]
+        )
+        XCTAssertTrue(app.isOwner)
+        XCTAssertTrue(app.dictation.local)
+        app.dictation.local = false
+        app.avatars?.onSessionRole?(.member)
+        XCTAssertFalse(app.isOwner)
+        XCTAssertFalse(app.dictation.local)
+        app.dictation.local = true
+        app.dictation.language = "uk"
+        app.avatars?.onSessionRole?(.owner)
+        XCTAssertEqual(app.dictation.language, "uk")
+    }
+
     func testMemberReceivesOnlyChatDestinations() {
         var member = DeviceCredential.fixture
         member.sessionRole = .member

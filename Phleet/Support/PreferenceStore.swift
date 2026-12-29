@@ -6,6 +6,8 @@ import Foundation
 /// Never a credential, a token, or anything anyone wrote. Those have the Keychain, or are read
 /// back from the server.
 protocol PreferenceStore: AnyObject {
+    func string(forKey key: String) -> String?
+    func setString(_ value: String, forKey key: String)
     func bool(forKey key: String) -> Bool
     func setBool(_ value: Bool, forKey key: String)
     func integers(forKey key: String) -> [String: Int]
@@ -21,6 +23,9 @@ final class UserDefaultsPreferenceStore: PreferenceStore {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }
+
+    func string(forKey key: String) -> String? { defaults.string(forKey: key) }
+    func setString(_ value: String, forKey key: String) { defaults.set(value, forKey: key) }
 
     func bool(forKey key: String) -> Bool {
         defaults.bool(forKey: key)
@@ -47,6 +52,10 @@ final class UserDefaultsPreferenceStore: PreferenceStore {
 /// chose is still there for the next.
 final class InMemoryPreferenceStore: PreferenceStore {
 
+    private var strings: [String: String] = [:]
+    func string(forKey key: String) -> String? { strings[key] }
+    func setString(_ value: String, forKey key: String) { strings[key] = value }
+
     private var bools: [String: Bool] = [:]
     private var integerMaps: [String: [String: Int]] = [:]
 
@@ -69,6 +78,7 @@ final class InMemoryPreferenceStore: PreferenceStore {
     }
 
     func remove(forKey key: String) {
+        strings[key] = nil
         bools[key] = nil
         integerMaps[key] = nil
     }

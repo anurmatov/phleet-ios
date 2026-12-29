@@ -60,10 +60,12 @@ test: generate
 	        -resultBundlePath "$(RESULT_BUNDLE)" clean test
 
 lint:
+	./scripts/check-no-speech-models.sh Phleet
 	./scripts/check-no-private-values.sh
 	./scripts/check-app-icon.sh
 
 selftest:
+	./scripts/check-no-speech-models.sh --self-test
 	./scripts/select-simulator.sh --self-test
 	./scripts/check-no-private-values.sh --self-test
 	./scripts/check-release-inputs.sh --self-test

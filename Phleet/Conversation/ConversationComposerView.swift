@@ -66,7 +66,30 @@ struct ConversationComposerView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            if model.speechAudio.state == .recording {
+            if let preview = model.speechAudio.preview {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(preview.committed.isEmpty && preview.partial.isEmpty ? "Listening…" : preview.committed)
+                            .accessibilityIdentifier(AccessibilityIdentifier.dictationCommitted.identifier)
+                        Text(preview.partial).foregroundStyle(.secondary)
+                            .accessibilityIdentifier(AccessibilityIdentifier.dictationPartial.identifier)
+                    }
+                    .lineLimit(4)
+                    HStack {
+                        Button("Cancel") { model.speechAudio.cancel() }
+                            .accessibilityIdentifier(AccessibilityIdentifier.dictationCancel.identifier)
+                            .accessibilityLabel(AccessibilityIdentifier.dictationCancel.localizedLabel)
+                        Spacer()
+                        if model.speechAudio.state == .recording {
+                            Button("Done") { model.speechAudio.finishLocal() }
+                                .accessibilityIdentifier(AccessibilityIdentifier.dictationDone.identifier)
+                                .accessibilityLabel(AccessibilityIdentifier.dictationDone.localizedLabel)
+                        } else { ProgressView() }
+                    }
+                }
+                .padding(10)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+            } else if model.speechAudio.state == .recording {
                 Label("conversation.speech.recording", systemImage: "waveform")
                     .font(.caption)
             }
@@ -309,7 +332,22 @@ struct ConversationComposerView: View {
     private func trailingAction(draft: Binding<String>) -> some View {
         let action = ComposerAction.select(text: draft.wrappedValue, hasAttachments: !model.draftImages.isEmpty,
                                             stt: speech.stt, state: model.speechAudio.state)
-        if action == .send {
+        if appEnvironment.dictation.local {
+            if model.speechAudio.preview == nil {
+                Button {
+                    let environment = appEnvironment
+                    let name = model.agent.agentName
+                    model.speechAudio.startLocal(environment.dictation) { words in
+                        environment.appendDictation(words, for: name)
+                    }
+                } label: {
+                    Image(systemName: "mic").frame(width: 36, height: 36)
+                }
+                .accessibilityIdentifier(AccessibilityIdentifier.dictationMic.identifier)
+                .accessibilityLabel(AccessibilityIdentifier.dictationMic.localizedLabel)
+                if action == .send { sendButton(draft: draft) }
+            }
+        } else if action == .send {
             sendButton(draft: draft)
         } else {
             let title: LocalizedStringKey = action == .mic ? "conversation.speech.dictate"
