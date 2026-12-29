@@ -1,14 +1,6 @@
 import SwiftUI
 
-/// One setup step, then three tabs over one sign-in.
-///
-/// Signed out, the app is the setup screen and nothing else: there is one credential, and every
-/// tab needs it, so there is no tab that could do anything without it. Signed in, **Fleet** and
-/// **Runs** are the orchestrator's operator API and **Chat** is the chat service, all reached
-/// through the same address with the same access token.
-///
-/// Fleet is first because it answers the question a person opens the app with: is anything
-/// waiting for me.
+/// Owners start on Fleet with Runs and Chat alongside it. Members enter Chat directly.
 struct RootView: View {
 
     /// Named `Pane` rather than `Tab`: newer SDKs ship a `Tab` type of their own.
@@ -21,6 +13,7 @@ struct RootView: View {
     @Environment(AppEnvironment.self) private var appEnvironment
     @Environment(\.scenePhase) private var scenePhase
 
+    @State private var showsSettings = false
     @State private var selection: Pane = .fleet
     @State private var fleetPath = NavigationPath()
     @State private var runsPath = NavigationPath()
@@ -30,7 +23,11 @@ struct RootView: View {
     var body: some View {
         Group {
             if appEnvironment.isSignedIn {
-                tabs
+                if appEnvironment.resolvingRole {
+                    ProgressView()
+                } else {
+                    signedIn
+                }
             } else {
                 NavigationStack {
                     SetupView()
@@ -43,15 +40,51 @@ struct RootView: View {
         .environment(\.avatarStore, appEnvironment.avatars)
         // The paths outlive the tabs, so a screen opened under one sign-in must not reappear
         // under the next.
-        .onChange(of: appEnvironment.controlPlane.map { ObjectIdentifier($0) }) { _, _ in
+        .onChange(of: appEnvironment.chat.map { ObjectIdentifier($0) }) { _, _ in
+            showsSettings = false
+            selection = .fleet
             fleetPath = NavigationPath()
             runsPath = NavigationPath()
             chatPath = NavigationPath()
         }
+        .onChange(of: appEnvironment.isOwner) { _, owner in
+            if !owner {
+                fleetPath = NavigationPath()
+                runsPath = NavigationPath()
+            }
+            showsSettings = false
+        }
+        .task(id: scenePhase == .active ? appEnvironment.avatars.map(ObjectIdentifier.init) : nil) {
+            if scenePhase == .active { await appEnvironment.refreshSession() }
+        }
         .onChange(of: scenePhase, initial: true) { _, newPhase in
-            if newPhase == .active {
+            if newPhase == .active, appEnvironment.isOwner {
                 appEnvironment.glance.refresh()
             }
+        }
+    }
+
+    private var signedIn: some View {
+        Group {
+            if appEnvironment.isOwner {
+                tabs
+            } else {
+                NavigationStack(path: $chatPath) { chat }
+                    .sheet(isPresented: $showsSettings) {
+                        if let credential = appEnvironment.credential {
+                            ControlConnectionView(credential: credential, push: appEnvironment.pushNotifications)
+                                .environment(appEnvironment)
+                        }
+                    }
+            }
+        }
+        .onAppear {
+            // A notification tapped while the app was not running is reported before this view
+            // exists, so the request is already waiting.
+            open(appEnvironment.requestedDestination)
+        }
+        .onChange(of: appEnvironment.requestedDestination) { _, destination in
+            open(destination)
         }
     }
 
@@ -111,14 +144,6 @@ struct RootView: View {
             }
             .tag(Pane.chat)
         }
-        .onAppear {
-            // A notification tapped while the app was not running is reported before this view
-            // exists, so the request is already waiting.
-            open(appEnvironment.requestedDestination)
-        }
-        .onChange(of: appEnvironment.requestedDestination) { _, destination in
-            open(destination)
-        }
         .onChange(of: waitingCount, initial: true) { _, count in
             appEnvironment.pushSystem.setBadgeCount(count)
             // The widget reads on the system's schedule; this is the moment the app knows better.
@@ -128,9 +153,6 @@ struct RootView: View {
             // Who can be chatted with, read once up front: an agent's screen offers its thread
             // only when it is on this list, and the Chat tab opens with it already there.
             await appEnvironment.chat?.load()
-        }
-        .task(id: appEnvironment.avatars.map(ObjectIdentifier.init)) {
-            _ = try? await appEnvironment.avatars?.profile()
         }
     }
 
@@ -143,6 +165,10 @@ struct RootView: View {
     /// thread whose chat was turned off leaves the person on the list instead.
     private func open(_ destination: PushDestination?) {
         guard let destination else { return }
+        guard appEnvironment.allows(destination) else {
+            appEnvironment.requestedDestination = nil
+            return
+        }
         let visit = UUID()
         notificationVisit = visit
         switch destination {
@@ -271,7 +297,8 @@ struct RootView: View {
     @ViewBuilder
     private var chat: some View {
         if let chat = appEnvironment.chat {
-            ChatView(model: chat, fleet: appEnvironment.controlPlane, path: $chatPath)
+            ChatView(model: chat, fleet: appEnvironment.controlPlane, path: $chatPath,
+                     openSettings: appEnvironment.isOwner ? nil : { showsSettings = true })
         } else {
             ProgressView()
         }

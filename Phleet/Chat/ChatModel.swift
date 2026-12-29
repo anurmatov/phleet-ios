@@ -24,6 +24,9 @@ final class ChatModel {
     private(set) var state: State = .loading
     private(set) var agents: [ChatAgent] = []
     private(set) var rooms: [ConversationSummary] = []
+    var isOwner = true {
+        didSet { if !isOwner { ownerDirectory = nil } }
+    }
     private(set) var ownerDirectory: [RoomMember]?
     private(set) var principalId: String?
 
@@ -111,7 +114,10 @@ final class ChatModel {
         }
         if state == .loaded {
             await readThreads()
-            ownerDirectory = try? await api.roomMembers(connection)
+            if isOwner {
+                let directory = try? await api.roomMembers(connection)
+                if isOwner { ownerDirectory = directory }
+            }
         }
     }
 

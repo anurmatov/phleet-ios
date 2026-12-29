@@ -1,5 +1,9 @@
 import Foundation
 
+enum SessionRole: String, Codable, Sendable {
+    case owner, member
+}
+
 /// Everything this phone needs to reach one Fleet server, in one value: the one credential the
 /// Fleet, Runs and Chat tabs all use.
 ///
@@ -32,6 +36,9 @@ struct DeviceCredential: Equatable, Sendable, Codable {
     /// notifications are off. Its presence is the record that the person turned them on.
     let pushDeviceId: String?
 
+    /// Nil until this enrollment has received its first authenticated session response.
+    var sessionRole: SessionRole?
+
     init(
         origin: String,
         accessClientId: String? = nil,
@@ -39,8 +46,10 @@ struct DeviceCredential: Equatable, Sendable, Codable {
         deviceId: String,
         deviceSecret: String,
         clientInstanceId: String,
-        pushDeviceId: String? = nil
+        pushDeviceId: String? = nil,
+        sessionRole: SessionRole? = nil
     ) {
+        self.sessionRole = sessionRole
         self.origin = origin
         self.accessClientId = Self.nonEmpty(accessClientId)
         self.accessClientSecret = Self.nonEmpty(accessClientSecret)
@@ -79,7 +88,8 @@ struct DeviceCredential: Equatable, Sendable, Codable {
             deviceId: deviceId,
             deviceSecret: newSecret,
             clientInstanceId: clientInstanceId,
-            pushDeviceId: pushDeviceId
+            pushDeviceId: pushDeviceId,
+            sessionRole: sessionRole
         )
     }
 
@@ -92,13 +102,18 @@ struct DeviceCredential: Equatable, Sendable, Codable {
             deviceId: deviceId,
             deviceSecret: deviceSecret,
             clientInstanceId: clientInstanceId,
-            pushDeviceId: pushDeviceId
+            pushDeviceId: pushDeviceId,
+            sessionRole: sessionRole
         )
     }
 
-    /// Notification preference is mutable metadata, not a new enrollment or credential.
+    /// Role and notification preferences are mutable metadata, not a new enrollment or credential.
     func isSameSignIn(as other: DeviceCredential) -> Bool {
-        withPushDeviceId(nil) == other.withPushDeviceId(nil)
+        var lhs = withPushDeviceId(nil)
+        var rhs = other.withPushDeviceId(nil)
+        lhs.sessionRole = nil
+        rhs.sessionRole = nil
+        return lhs == rhs
     }
 
     private static func nonEmpty(_ value: String?) -> String? {

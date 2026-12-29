@@ -5,9 +5,9 @@ import XCTest
 @MainActor
 final class SessionIsolationTests: XCTestCase {
     private let first = DeviceCredential(origin: "https://first.example.invalid", deviceId: "first-device",
-                                         deviceSecret: "first-secret", clientInstanceId: "first-client")
+                                         deviceSecret: "first-secret", clientInstanceId: "first-client", sessionRole: .owner)
     private let second = DeviceCredential(origin: "https://second.example.invalid", deviceId: "second-device",
-                                          deviceSecret: "second-secret", clientInstanceId: "second-client")
+                                          deviceSecret: "second-secret", clientInstanceId: "second-client", sessionRole: .owner)
 
     @MainActor
     private final class Gate<Value> {

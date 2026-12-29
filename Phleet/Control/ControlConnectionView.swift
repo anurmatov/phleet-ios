@@ -49,9 +49,8 @@ struct ControlConnectionView: View {
 
                 if let ownerConfirmation {
                     OwnerConfirmationSection(model: ownerConfirmation)
+                    widgetRefreshSection
                 }
-
-                widgetRefreshSection
 
                 Section {
                     NavigationLink {

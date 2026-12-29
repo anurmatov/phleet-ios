@@ -50,6 +50,100 @@ final class SignInEnvironmentTests: XCTestCase {
         )
     }
 
+    // MARK: - Session role
+
+    func testAuthenticatedSessionRoleDefaultsOnlyLegacyResponsesToOwner() throws {
+        func role(_ json: String) throws -> SessionRole {
+            try JSONDecoder().decode(AvatarSession.self, from: Data(json.utf8)).sessionRole
+        }
+        XCTAssertEqual(try role(#"{"signedIn":true,"role":"owner"}"#), .owner)
+        XCTAssertEqual(try role(#"{"role":"member"}"#), .member)
+        XCTAssertEqual(try role(#"{"role":"viewer"}"#), .member)
+        XCTAssertEqual(try role(#"{"signedIn":false}"#), .member)
+        XCTAssertEqual(try role(#"{"role":null}"#), .owner)
+        XCTAssertEqual(try role(#"{"userId":"legacy"}"#), .owner)
+    }
+
+    func testFreshRoleUpdatesOperatorAccessAndSurvivesRelaunch() throws {
+        var fresh = DeviceCredential.fixture
+        fresh.sessionRole = nil
+        let store = InMemoryCredentialStore(credential: fresh)
+        let environment = makeEnvironment(store: store)
+        XCTAssertTrue(environment.resolvingRole)
+        XCTAssertNil(environment.controlPlane)
+        let chat = try XCTUnwrap(environment.chat)
+        let report = try XCTUnwrap(environment.avatars?.onSessionRole)
+        report(.owner)
+        XCTAssertFalse(environment.resolvingRole)
+        XCTAssertNotNil(environment.controlPlane)
+        XCTAssertNotNil(environment.runs)
+        XCTAssertNotNil(environment.schedules)
+        XCTAssertNotNil(environment.memory)
+        report(.member)
+        XCTAssertTrue(environment.chat === chat)
+        XCTAssertFalse(chat.isOwner)
+        XCTAssertNil(environment.controlPlane)
+        XCTAssertNil(environment.runs)
+        XCTAssertNil(environment.schedules)
+        XCTAssertNil(environment.memory)
+        XCTAssertNil(environment.makeActivityClient())
+        let cached = try XCTUnwrap(store.load())
+        XCTAssertEqual(cached.withPushDeviceId("push-1").sessionRole, .member)
+        XCTAssertTrue(cached.isSameSignIn(as: fresh))
+        let restored = makeEnvironment(store: store)
+        XCTAssertFalse(restored.resolvingRole)
+        XCTAssertNotNil(restored.chat)
+        XCTAssertNotNil(restored.pushNotifications)
+        XCTAssertNil(restored.controlPlane)
+        XCTAssertNil(restored.runs)
+        XCTAssertNil(restored.schedules)
+        XCTAssertNil(restored.memory)
+    }
+
+    func testRoleDoesNotCrossAccountSwitchOrSignOut() async throws {
+        let store = InMemoryCredentialStore(credential: .fixture)
+        let environment = makeEnvironment(store: store)
+        let oldReport = try XCTUnwrap(environment.avatars?.onSessionRole)
+        let next = DeviceCredential(origin: "https://second.example.invalid", deviceId: "device-2",
+                                    deviceSecret: "secret-2", clientInstanceId: "instance-2")
+        environment.finishSetup(outcome(next, store: store))
+        oldReport(.owner)
+        XCTAssertNil(environment.credential?.sessionRole)
+        XCTAssertNil(environment.controlPlane)
+        let report = try XCTUnwrap(environment.avatars?.onSessionRole)
+        report(.member)
+        await environment.signOut()
+        report(.owner)
+        XCTAssertFalse(environment.isOwner)
+        XCTAssertNil(environment.credential)
+        XCTAssertNil(try store.load())
+    }
+
+    func testMemberReceivesOnlyChatDestinations() {
+        var member = DeviceCredential.fixture
+        member.sessionRole = .member
+        let push = FakePushSystem()
+        let environment = makeEnvironment(store: InMemoryCredentialStore(credential: member), push: push)
+        let operators: [PushDestination] = [
+            .fleet, .runs, .agent(name: "builder"),
+            .run(.init(namespace: "test", workflowId: "build", runId: "1")),
+            .gate(.init(namespace: "test", workflowId: "build", runId: "1", signal: "approve"))
+        ]
+        for destination in operators {
+            push.onOpened?(destination)
+            XCTAssertNil(environment.requestedDestination)
+        }
+        for destination in [PushDestination.chat, .thread(agentName: "builder"), .room(conversationId: "room")] {
+            push.onOpened?(destination)
+            XCTAssertEqual(environment.requestedDestination, destination)
+        }
+        environment.avatars?.onSessionRole?(.owner)
+        for destination in operators {
+            push.onOpened?(destination)
+            XCTAssertEqual(environment.requestedDestination, destination)
+        }
+    }
+
     // MARK: - Launching
 
     func testAFreshInstallIsSignedOutWithNothingToSay() {

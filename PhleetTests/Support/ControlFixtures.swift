@@ -106,6 +106,7 @@ extension DeviceCredential {
         accessClientSecret: "client-secret-1",
         deviceId: "device-1",
         deviceSecret: "secret-1",
-        clientInstanceId: "instance-1"
+        clientInstanceId: "instance-1",
+        sessionRole: .owner
     )
 }

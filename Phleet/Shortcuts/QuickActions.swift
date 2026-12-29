@@ -94,7 +94,7 @@ struct QuickActions {
         let token: String
     }
 
-    private func signIn() async throws -> SignIn {
+    private func signIn(ownerOnly: Bool = false) async throws -> SignIn {
         let stored: DeviceCredential?
         do {
             stored = try credentialStore.load()
@@ -102,6 +102,7 @@ struct QuickActions {
             throw Failure.signedOut
         }
         guard let credential = stored,
+              !ownerOnly || credential.sessionRole == .owner,
               let connection = credential.connection,
               let origin = credential.originURL
         else { throw Failure.signedOut }
@@ -128,7 +129,7 @@ struct QuickActions {
     // MARK: - What is waiting
 
     func fleetSummary(includeUnread: Bool = false) async throws -> FleetSummary {
-        let session = try await signIn()
+        let session = try await signIn(ownerOnly: true)
         let unread = includeUnread ? (try? await unreadMessages(in: session)) : nil
         var agents: [FleetAgent]?
         var gates: [PendingGate]?
@@ -279,7 +280,7 @@ struct QuickActions {
 
     /// Lists available widget cards from the orchestrator. Returns `[]` on older servers without `/api/widgets`.
     func widgetCards() async throws -> [WidgetCard] {
-        let session = try await signIn()
+        let session = try await signIn(ownerOnly: true)
         do {
             return try await controlAPI.fetchWidgets(session.connection)
         } catch ControlAPIError.unauthorized {
@@ -294,7 +295,7 @@ struct QuickActions {
 
     /// Reads one widget card by id, returning `nil` when deleted/missing (404).
     func widgetCard(id: String) async throws -> WidgetCard? {
-        let session = try await signIn()
+        let session = try await signIn(ownerOnly: true)
         do {
             return try await controlAPI.fetchWidget(session.connection, id: id)
         } catch ControlAPIError.unauthorized {
