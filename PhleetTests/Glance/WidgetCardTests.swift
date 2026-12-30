@@ -15,13 +15,13 @@ final class WidgetCardTests: XCTestCase {
 
     // MARK: - Decoding & fallbacks
 
-    func testWidgetsFixtureDecodesAllThreeLayoutsAndDropsMalformedEntries() throws {
+    func testWidgetsFixtureDecodesAllLayoutsAndDropsMalformedEntries() throws {
         let cards = try ControlFixture.widgets()
 
-        // 4 valid cards survive; the 5th entry (missing `id`) is dropped without failing the list.
+        // 6 valid cards survive; the 7th entry (missing `id`) is dropped without failing the list.
         XCTAssertEqual(
             cards.map(\.id),
-            ["provider-quotas", "release-velocity", "sprint-burn", "fallback-card"]
+            ["provider-quotas", "release-velocity", "sprint-burn", "fallback-card", "queue", "jobs"]
         )
 
         let quotas = try XCTUnwrap(cards.first { $0.id == WidgetCard.providerQuotasID })
@@ -97,6 +97,83 @@ final class WidgetCardTests: XCTestCase {
         let data = try JSONEncoder().encode(original)
         let decoded = try JSONDecoder().decode(WidgetCard.self, from: data)
         XCTAssertEqual(decoded, original)
+    }
+
+    func testRichCardsRoundTripAndSpeakChartAndTableData() throws {
+        let cards = try ControlFixture.widgets()
+        let grid = try XCTUnwrap(cards.first { $0.layout == .grid })
+        XCTAssertEqual(grid.payload.sparkline, [3, 5, 4])
+        XCTAssertEqual(grid.payload.sparklineTone, .good)
+        XCTAssertEqual(grid.payload.rows.first?.progress, 0.8)
+        let spoken = AgentCardContent(state: .card(grid)).spokenLabel
+        XCTAssertTrue(spoken.contains("3 → 4"))
+        XCTAssertTrue(spoken.contains("Build, 75%"))
+        XCTAssertTrue(spoken.contains("Queue, 8"))
+        XCTAssertTrue(spoken.contains(try XCTUnwrap(WidgetTone.good.accessibleLabel)))
+        let card = try XCTUnwrap(cards.first { $0.layout == .table })
+        let table = try XCTUnwrap(card.payload.table)
+        XCTAssertEqual(table.columns.map(\.align), [.left, .center, .right])
+        let summary = AgentCardContent(state: .card(card)).spokenLabel
+        XCTAssertTrue(summary.contains("Job: Test, Count: 12, Time: 4m"))
+        XCTAssertTrue(summary.contains(try XCTUnwrap(WidgetTone.warn.accessibleLabel)))
+        XCTAssertFalse(summary.contains("Fallback"))
+        for item in [grid, card] {
+            XCTAssertEqual(try JSONDecoder().decode(WidgetCard.self, from: JSONEncoder().encode(item)), item)
+        }
+        let legacy = try JSONEncoder().encode(cards[0].payload)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: legacy) as? [String: Any])
+        XCTAssertEqual(Set(fields.keys), ["rows"])
+    }
+
+    func testInvalidExtrasDoNotDiscardFallbackContent() throws {
+        let data = Data(#"""
+        {"id":"a","title":"Jobs","layout":"table","payload":{
+          "value":"5","rows":[{"label":"Fallback"}],
+          "sparkline":[1,null,"bad","NaN",2],
+          "segments":[null,{"label":" ","value":3},{"label":"Zero","value":0},
+                      {"label":"Negative","value":-1},{"label":"A","value":"Inf"},{"label":"B","value":1}],
+          "table":{"columns":[{"label":"Job"}],"rows":[{"cells":[]}]}
+        }}
+        """#.utf8)
+        let decoder = JSONDecoder()
+        decoder.nonConformingFloatDecodingStrategy = .convertFromString(
+            positiveInfinity: "Inf", negativeInfinity: "-Inf", nan: "NaN"
+        )
+        let card = try decoder.decode(WidgetCard.self, from: data)
+        XCTAssertEqual(card.payload.sparkline, [1, 2])
+        XCTAssertEqual(card.payload.segments?.map(\.label), ["B"])
+        XCTAssertNil(card.payload.table)
+        XCTAssertEqual(AgentCardContent(state: .card(card)).spokenLabel, "Jobs. 5. 1 → 2. B, 100%. Fallback")
+        let invalid = WidgetCardPayload(sparkline: [.infinity, 1], segments: [.init(label: "A", value: .nan)])
+        XCTAssertNil(invalid.sparkline)
+        XCTAssertNil(invalid.segments)
+        let capped = WidgetCardPayload(sparkline: Array(repeating: 1, count: 41),
+                                       segments: Array(repeating: WidgetSegment(label: "A", value: 1), count: 9))
+        XCTAssertEqual(capped.sparkline?.count, 40)
+        XCTAssertEqual(capped.segments?.count, 8)
+    }
+
+    func testChartMathAndReservedAccents() {
+        XCTAssertEqual(AgentCardContent.normalizedSparkline([5, 5]), [0.5, 0.5])
+        XCTAssertEqual(AgentCardContent.normalizedSparkline([-3, 1, -2]), [0, 1, 0.25])
+        let max = Double.greatestFiniteMagnitude
+        XCTAssertEqual(AgentCardContent.normalizedSparkline([-max, 0, max]), [0, 0.5, 1])
+        let slices = AgentCardContent.slices([
+            WidgetSegment(label: "Big", value: 9999), WidgetSegment(label: "Tiny", value: 1, accent: .blue)
+        ])
+        XCTAssertEqual(slices.map(\.accent), [.purple, .blue])
+        XCTAssertEqual(slices.map(\.percentage), ["100%", "<1%"])
+        XCTAssertEqual(slices[1].share, 0.0001, accuracy: 1e-12)
+        let cycle = AgentCardContent.slices(Array(repeating: WidgetSegment(label: "A", value: max), count: 7))
+        XCTAssertEqual(cycle.map(\.accent), [.blue, .purple, .green, .amber, .neutral, .red, .blue])
+        XCTAssertEqual(cycle[0].share, 1.0 / 7, accuracy: 1e-12)
+    }
+
+    func testRichLayoutBudgets() {
+        for layout in [WidgetLayout.grid, .table] {
+            let sizes: [AgentCardSize] = [.accessory, .small, .medium, .large]
+            XCTAssertEqual(sizes.map { AgentCardContent.maxRows(for: layout, size: $0) }, [1, 2, 4, 6])
+        }
     }
 
     // MARK: - Requests

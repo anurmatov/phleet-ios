@@ -30,6 +30,8 @@ enum WidgetLayout: String, Codable, Hashable, Sendable, CaseIterable {
     case metric
     case list
     case progress
+    case grid
+    case table
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
@@ -141,6 +143,54 @@ struct WidgetCardRow: Codable, Hashable, Sendable {
     }
 }
 
+struct WidgetSegment: Codable, Hashable, Sendable {
+    let label: String
+    let value: Double
+    var accent: WidgetAccent?
+}
+
+enum WidgetTableAlign: String, Codable, Hashable, Sendable {
+    case left, center, right
+
+    init(from decoder: Decoder) throws {
+        let raw = try? decoder.singleValueContainer().decode(String.self)
+        self = raw.flatMap(Self.init(rawValue:)) ?? .left
+    }
+}
+
+struct WidgetTableColumn: Codable, Hashable, Sendable {
+    let label: String
+    let align: WidgetTableAlign
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        label = try fields.decode(String.self, forKey: .label)
+        align = fields.lenient(WidgetTableAlign.self, .align) ?? .left
+    }
+}
+
+struct WidgetTableRow: Codable, Hashable, Sendable {
+    let cells: [String]
+    let tone: WidgetTone
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        cells = try fields.decode([String].self, forKey: .cells)
+        tone = fields.lenient(WidgetTone.self, .tone) ?? .neutral
+    }
+}
+
+struct WidgetTable: Codable, Hashable, Sendable {
+    let columns: [WidgetTableColumn]
+    let rows: [WidgetTableRow]
+
+    var isValid: Bool {
+        (1...4).contains(columns.count) && (1...6).contains(rows.count)
+            && columns.allSatisfy { !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            && rows.allSatisfy { $0.cells.count == columns.count }
+    }
+}
+
 /// Layout-specific body of a widget card.
 struct WidgetCardPayload: Codable, Hashable, Sendable {
     let value: String?
@@ -148,21 +198,37 @@ struct WidgetCardPayload: Codable, Hashable, Sendable {
     /// Normalized progress in `0...1`, or `nil` when absent or non-finite.
     let progress: Double?
     let rows: [WidgetCardRow]
+    let sparkline: [Double]?
+    let sparklineTone: WidgetTone?
+    let segments: [WidgetSegment]?
+    let table: WidgetTable?
 
     init(
         value: String? = nil,
         delta: String? = nil,
         progress: Double? = nil,
-        rows: [WidgetCardRow] = []
+        rows: [WidgetCardRow] = [],
+        sparkline: [Double]? = nil,
+        sparklineTone: WidgetTone? = nil,
+        segments: [WidgetSegment]? = nil,
+        table: WidgetTable? = nil
     ) {
         self.value = value
         self.delta = delta
         self.progress = WidgetCardRow.clampProgress(progress)
         self.rows = rows
+        let points = (sparkline ?? []).filter(\.isFinite).prefix(40)
+        self.sparkline = points.count >= 2 ? Array(points) : nil
+        self.sparklineTone = sparklineTone
+        let slices = (segments ?? []).filter {
+            $0.value.isFinite && $0.value > 0 && !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }.prefix(8)
+        self.segments = slices.isEmpty ? nil : Array(slices)
+        self.table = table?.isValid == true ? table : nil
     }
 
     private enum CodingKeys: String, CodingKey {
-        case value, delta, progress, rows
+        case value, delta, progress, rows, sparkline, sparklineTone, segments, table
     }
 
     init(from decoder: Decoder) throws {
@@ -175,16 +241,12 @@ struct WidgetCardPayload: Codable, Hashable, Sendable {
             value: rawValue?.isEmpty == true ? nil : rawValue,
             delta: rawDelta?.isEmpty == true ? nil : rawDelta,
             progress: container.lenient(Double.self, .progress),
-            rows: container.lenient(LossyList<WidgetCardRow>.self, .rows)?.items ?? []
+            rows: container.lenient(LossyList<WidgetCardRow>.self, .rows)?.items ?? [],
+            sparkline: container.lenient(LossyList<Double>.self, .sparkline)?.items,
+            sparklineTone: container.lenient(WidgetTone.self, .sparklineTone),
+            segments: container.lenient(LossyList<WidgetSegment>.self, .segments)?.items,
+            table: container.lenient(WidgetTable.self, .table)
         )
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(value, forKey: .value)
-        try container.encodeIfPresent(delta, forKey: .delta)
-        try container.encodeIfPresent(progress, forKey: .progress)
-        try container.encode(rows, forKey: .rows)
     }
 }
 

@@ -3,6 +3,7 @@ import Foundation
 /// Size classes supported by `AgentCardWidget`, kept independent of WidgetKit so row-budget rules
 /// can be verified in the app's unit test target.
 enum AgentCardSize: Equatable, Sendable {
+    case accessory
     case small
     case medium
     case large
@@ -73,6 +74,10 @@ struct AgentCardContent: Equatable, Sendable {
     /// Maximum rows displayed for a layout and widget size so rows never clip.
     static func maxRows(for layout: WidgetLayout, size: AgentCardSize) -> Int {
         switch (layout, size) {
+        case (_, .accessory): return 1
+        case (.grid, .small), (.table, .small): return 2
+        case (.grid, .medium), (.table, .medium): return 4
+        case (.grid, .large), (.table, .large): return 6
         case (.list, .small): return 3
         case (.list, .medium): return 5
         case (.list, .large): return 6
@@ -81,6 +86,40 @@ struct AgentCardContent: Equatable, Sendable {
         case (.progress, .small): return 1
         case (.progress, .medium): return 2
         case (.progress, .large): return 4
+        }
+    }
+
+    static func normalizedSparkline(_ points: [Double]) -> [Double] {
+        guard let low = points.min(), let high = points.max(), high > low else {
+            return Array(repeating: 0.5, count: points.count)
+        }
+        // Halve first if subtracting finite extremes would overflow.
+        let scale = (high - low).isFinite ? 1.0 : 0.5
+        let range = high * scale - low * scale
+        return points.map { ($0 * scale - low * scale) / range }
+    }
+
+    struct Slice {
+        let label: String
+        let share: Double
+        let accent: WidgetAccent
+
+        var percentage: String {
+            share < 0.01 ? "<1%" : "\(Int((share * 100).rounded()))%"
+        }
+    }
+
+    static func slices(_ segments: [WidgetSegment]) -> [Slice] {
+        guard let maximum = segments.map(\.value).max(), maximum > 0 else { return [] }
+        let total = segments.reduce(0.0) { $0 + $1.value / maximum }
+        let palette: [WidgetAccent] = [.blue, .purple, .green, .amber, .neutral, .red]
+        let reserved = Set(segments.compactMap(\.accent))
+        let available = palette.filter { !reserved.contains($0) } + palette
+        var next = 0
+        return segments.map { segment in
+            let accent = segment.accent ?? available[next % available.count]
+            if segment.accent == nil { next += 1 }
+            return Slice(label: segment.label, share: (segment.value / maximum) / total, accent: accent)
         }
     }
 
@@ -173,6 +212,22 @@ struct AgentCardContent: Equatable, Sendable {
             if let delta = card.payload.delta { parts.append(delta) }
             if let progress = card.payload.progress {
                 parts.append("\(Int((progress * 100).rounded()))%")
+            }
+            if let points = card.payload.sparkline, let first = points.first, let last = points.last {
+                var trend = "\(first.formatted()) → \(last.formatted())"
+                if let tone = card.payload.sparklineTone?.accessibleLabel { trend += ", " + tone }
+                parts.append(trend)
+            }
+            for slice in Self.slices(card.payload.segments ?? []) {
+                parts.append("\(slice.label), \(slice.percentage)")
+            }
+            if card.layout == .table, let table = card.payload.table {
+                for row in table.rows {
+                    var cells = zip(table.columns, row.cells).map { "\($0.label): \($1)" }
+                    if let tone = row.tone.accessibleLabel { cells.append(tone) }
+                    parts.append(cells.joined(separator: ", "))
+                }
+                return parts.joined(separator: ". ")
             }
             for row in card.payload.rows {
                 var rowParts = [row.label]
