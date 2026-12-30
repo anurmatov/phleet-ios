@@ -223,7 +223,10 @@ struct AgentCardContent: Equatable, Sendable {
             }
             if card.layout == .table, let table = card.payload.table {
                 for row in table.rows {
-                    var cells = zip(table.columns, row.cells).map { "\($0.label): \($1)" }
+                    var cells = zip(table.columns, row.cells).map { column, cell in
+                        let label = column.label.trimmingCharacters(in: .whitespacesAndNewlines)
+                        return label.isEmpty ? cell : "\(label): \(cell)"
+                    }
                     if let tone = row.tone.accessibleLabel { cells.append(tone) }
                     parts.append(cells.joined(separator: ", "))
                 }

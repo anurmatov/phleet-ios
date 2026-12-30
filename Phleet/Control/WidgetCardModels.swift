@@ -186,7 +186,6 @@ struct WidgetTable: Codable, Hashable, Sendable {
 
     var isValid: Bool {
         (1...4).contains(columns.count) && (1...6).contains(rows.count)
-            && columns.allSatisfy { !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             && rows.allSatisfy { $0.cells.count == columns.count }
     }
 }

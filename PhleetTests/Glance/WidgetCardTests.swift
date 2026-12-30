@@ -125,6 +125,21 @@ final class WidgetCardTests: XCTestCase {
         XCTAssertEqual(Set(fields.keys), ["rows"])
     }
 
+    func testBlankTableHeaderPreservesCellsWithoutSpeakingAnEmptyLabel() throws {
+        let data = Data(#"""
+        {"id":"rest","title":"Card","layout":"table","payload":{"value":"1 service","table":{
+          "columns":[{"label":"","align":"left"},{"label":"p95","align":"right"}],
+          "rows":[{"cells":["api","120 ms"],"tone":"warn"}]
+        }}}
+        """#.utf8)
+        let card = try JSONDecoder().decode(WidgetCard.self, from: data)
+        let table = try XCTUnwrap(card.payload.table)
+        XCTAssertEqual(table.columns.first?.label, "")
+        XCTAssertEqual(table.rows.first?.cells, ["api", "120 ms"])
+        let warning = try XCTUnwrap(WidgetTone.warn.accessibleLabel)
+        XCTAssertEqual(AgentCardContent(state: .card(card)).spokenLabel, "Card. 1 service. api, p95: 120 ms, \(warning)")
+    }
+
     func testInvalidExtrasDoNotDiscardFallbackContent() throws {
         let data = Data(#"""
         {"id":"a","title":"Jobs","layout":"table","payload":{
