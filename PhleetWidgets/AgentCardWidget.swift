@@ -138,7 +138,8 @@ struct AgentCardWidget: Widget {
         .supportedFamilies([
             .systemSmall,
             .systemMedium,
-            .systemLarge
+            .systemLarge,
+            .accessoryRectangular
         ])
     }
 }

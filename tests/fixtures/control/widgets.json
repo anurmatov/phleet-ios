@@ -111,6 +111,43 @@
       }
     },
     {
+      "id": "queue",
+      "title": "Work",
+      "layout": "grid",
+      "payload": {
+        "value": "10",
+        "sparkline": [3, 5, 4],
+        "sparklineTone": "good",
+        "segments": [
+          { "label": "Build", "value": 3 },
+          { "label": "Test", "value": 1, "accent": "blue" }
+        ],
+        "rows": [
+          { "label": "Queue", "value": "8", "progress": 0.8, "tone": "warn" },
+          { "label": "Done", "value": "2", "tone": "good" }
+        ]
+      }
+    },
+    {
+      "id": "jobs",
+      "title": "Jobs",
+      "layout": "table",
+      "payload": {
+        "rows": [{ "label": "Fallback" }],
+        "table": {
+          "columns": [
+            { "label": "Job", "align": "unknown" },
+            { "label": "Count", "align": "center" },
+            { "label": "Time", "align": "right" }
+          ],
+          "rows": [
+            { "cells": ["Test", "12", "4m"], "tone": "warn" },
+            { "cells": ["Build", "3", "1m"] }
+          ]
+        }
+      }
+    },
+    {
       "title": "Missing id must be dropped"
     }
   ]
