@@ -225,6 +225,13 @@ final class URLSessionFleetAPIClient: FleetAPIClient {
         return try await perform(request)
     }
 
+    func forward(origin: URL, accessToken: String, conversationId: String,
+                 body: ForwardBody) async throws -> SubmissionAcceptedResponse {
+        try Task.checkCancellation()
+        return try await post(origin: origin, path: "/v1/conversations/" + escaped(conversationId) + "/forwards",
+                              accessToken: accessToken, body: body)
+    }
+
     func submit(
         origin: URL,
         accessToken: String,

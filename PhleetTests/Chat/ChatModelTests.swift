@@ -119,6 +119,31 @@ final class ChatModelTests: XCTestCase {
 
     // MARK: - Threads
 
+    func testForwardUsesVisibleRoomsAndThreadsAndOpensOnlyMissingAgentChat() async throws {
+        let control = FakeControlAPI()
+        control.chatAgentsResult = .success(ChatAgentList(available: true, agents: [builder, reviewer]))
+        let chat = FakeFleetAPI()
+        chat.conversationsResults = [.success(ConversationListResponse(conversations: [
+            ConversationSummary(conversationId: "existing", agent: builder.agentName, externalRef: "main", nextSeq: 1),
+            ConversationSummary(conversationId: "room", agent: "", externalRef: "", nextSeq: 1, kind: "room")
+        ]))]
+        let model = makeModel(control: control, chat: chat)
+        model.isOwner = false
+        await model.load()
+        let room = try await model.forwardDestination(.room("room"), clientInstanceId: "device")
+        let direct = try await model.forwardDestination(.agent("builder"), clientInstanceId: "device")
+        XCTAssertEqual(room, "room")
+        XCTAssertEqual(direct, "existing")
+        do {
+            _ = try await model.forwardDestination(.agent("missing"), clientInstanceId: "device")
+            XCTFail("An unlisted agent is not a target")
+        } catch FleetAPIError.refused(.agentUnavailable, 409, _) {}
+        XCTAssertEqual(chat.calls, [.session, .conversations])
+        let opened = try await model.forwardDestination(.agent("reviewer"), clientInstanceId: "device")
+        XCTAssertEqual(opened, "conversation-1")
+        XCTAssertEqual(chat.calls.last, .openConversation(externalRef: "main", agent: "reviewer", clientInstanceId: "device"))
+    }
+
     func testCrossThreadLinkQueuesOnlyTheDestination() async throws {
         let control = FakeControlAPI()
         control.chatAgentsResult = .success(ChatAgentList(available: true, agents: [builder, reviewer]))

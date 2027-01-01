@@ -209,15 +209,22 @@ struct TranscriptEntryView: View {
     /// different fact from one whose text is unavailable, and is said differently.
     @ViewBuilder
     private var humanBody: some View {
+        if let forwarded = record.forwarded {
+            Label("Forwarded from \(forwarded.fromName)", systemImage: "arrowshape.turn.up.right")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if let note = forwarded.note {
+                Text(verbatim: note)
+                    .textSelection(.enabled)
+                    .modifier(MessageBubble(sender: sender))
+            }
+        }
         ForEach(record.attachments) { attachment in
             SentAttachmentView(attachment: attachment, images: images)
         }
 
-        if let text = record.text, text.isEmpty, !record.attachments.isEmpty {
-            // Images sent with no words: the images are the message, and "Empty message" under
-            // them would be wrong.
-            EmptyView()
-        } else if let text = record.text, !text.isEmpty {
+        let words = record.text.map { record.forwarded?.body($0) ?? $0 }
+        if let text = words, !text.isEmpty {
             selectableBody(
                 text,
                 speaker: "conversation.speaker.you",
@@ -231,7 +238,7 @@ struct TranscriptEntryView: View {
                 "conversation.message.unavailable",
                 identifier: .conversationMessageUnavailable
             )
-        } else {
+        } else if record.attachments.isEmpty && record.forwarded?.note == nil {
             statedBody("conversation.message.empty", identifier: .conversationMessageEmpty)
         }
     }
@@ -255,20 +262,21 @@ struct TranscriptEntryView: View {
         VStack(alignment: sender.side, spacing: 4) {
             if sender == .person, let eventId = record.textEventId {
                 IncomingMessageFooter(
-                    at: record.sentAt, eventID: eventId,
+                    at: record.sentAt, eventID: eventId, text: record.text ?? "",
+                    attachmentCount: record.attachments.count,
                     onReply: replyToMessage,
                     addReaction: addReaction?(eventId),
                     onDelete: deleteSubmission
                 )
             } else {
                 MessageFooterRow(side: sender.side) {
-                    if let eventId = record.textEventId {
-                        CopyMessageLinkButton(eventID: eventId)
-                        if let deleteSubmission { DeleteMessageButton { deleteSubmission(eventId) } }
-                        addReaction?(eventId)
-                    }
-                    if let replyToMessage { ReplyButton(action: replyToMessage) }
                     stateLine
+                    if let replyToMessage { ReplyButton(action: replyToMessage) }
+                    if let eventId = record.textEventId { addReaction?(eventId) }
+                    if record.textEventId != nil || record.text?.isEmpty == false {
+                        MessageActions(eventID: record.textEventId, text: record.text ?? "",
+                                       attachmentCount: record.attachments.count, onDelete: deleteSubmission)
+                    }
                 }
             }
 
@@ -429,7 +437,7 @@ struct TranscriptEntryView: View {
             }
             reactionRow?(said.id)
             IncomingMessageFooter(
-                at: said.at, eventID: said.id, onReply: replyAction(to: said),
+                at: said.at, eventID: said.id, text: said.text, onReply: replyAction(to: said),
                 addReaction: addReaction?(said.id), onDelete: deleteReply
             )
         }
@@ -595,6 +603,8 @@ struct QuotedMessageView: View {
 struct SpeechPlaybackButton: View {
     let reply: AgentReply
     let speech: ConversationSpeech?
+
+    var isActive: Bool { speech?.isListening(to: reply.id) == true }
 
     var body: some View {
         if let speech, reply.completion == .completed, !reply.text.isEmpty {

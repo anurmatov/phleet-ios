@@ -180,6 +180,9 @@ extension EventPayload {
             self = .submissionText(
                 SubmissionTextPayload(
                     text: EventPayload.string(container, "text"),
+                    forwarded: PayloadKey(stringValue: "forwarded").flatMap {
+                        container?.lenient(ForwardedMessage.self, $0)
+                    },
                     attachments: EventPayload.attachments(container, "attachments"),
                     replyToEventId: EventPayload.string(container, "replyToEventId")
                 )
