@@ -70,6 +70,43 @@ final class MessageBubbleTests: XCTestCase {
         XCTAssertLessThan(narrow.right, width / 2)
     }
 
+    func testForwardedNoteAndInsetShareOneBubble() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let text = try forwardedHeight(in: scheme, note: false, file: false)
+            let noted = try forwardedHeight(in: scheme, note: true, file: false)
+            XCTAssertGreaterThan(noted, text + 15)
+
+            let file = try forwardedHeight(in: scheme, note: false, file: true)
+            let notedFile = try forwardedHeight(in: scheme, note: true, file: true)
+            XCTAssertGreaterThan(notedFile, file + 15)
+        }
+    }
+
+    private func forwardedHeight(in scheme: ColorScheme, note: Bool, file: Bool) throws -> Int {
+        let metadata = note
+            ? #"{"fromKind":"user","fromName":"Alex","note":"FYI"}"#
+            : #"{"fromKind":"user","fromName":"Alex"}"#
+        let text = [note ? "FYI" : nil, file ? nil : "Original"].compactMap { $0 }.joined(separator: "\n\n")
+        var record = SubmissionRecord(id: "s1", text: text, state: .sending)
+        record.forwarded = try JSONDecoder().decode(ForwardedMessage.self, from: Data(metadata.utf8))
+        if file { record.attachments = [AttachmentDescriptor(attachmentId: "a", kind: "document")] }
+        let row = try draw(TranscriptEntryView(record: record, activity: nil, sendAgain: {}), in: scheme)
+
+        // The trailing green rim runs uninterrupted beside both note and card.
+        let green = scheme == .dark ? 0x3ECF8E : 0x0C8F62
+        let rim = (0..<(row.pixels.count / (4 * width))).filter { y in
+            row.matches(green, at: (y * width + width - 7) * 4)
+        }
+        let first = try XCTUnwrap(rim.first)
+        let last = try XCTUnwrap(rim.last)
+        XCTAssertEqual(rim.count, last - first + 1)
+        // Inside that rim there must be a neutral surface, not another green fill.
+        let surface = scheme == .dark ? 0x000000 : 0xFFFFFF
+        let inset = rim.filter { y in row.matches(surface, at: (y * width + width - 30) * 4) }
+        XCTAssertGreaterThan(inset.count, 20)
+        return rim.count
+    }
+
     // MARK: - Drawing
 
     private func entry(
@@ -96,11 +133,13 @@ final class MessageBubbleTests: XCTestCase {
         let right: Int
         let pixels: [UInt8]
 
-        func count(of rgb: Int) -> Int {
+        func matches(_ rgb: Int, at start: Int) -> Bool {
             let wanted = [(rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF]
-            return stride(from: 0, to: pixels.count, by: 4).filter { start in
-                (0..<3).allSatisfy { abs(Int(pixels[start + $0]) - wanted[$0]) <= 3 }
-            }.count
+            return (0..<3).allSatisfy { abs(Int(pixels[start + $0]) - wanted[$0]) <= 3 }
+        }
+
+        func count(of rgb: Int) -> Int {
+            stride(from: 0, to: pixels.count, by: 4).filter { matches(rgb, at: $0) }.count
         }
     }
 

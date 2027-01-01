@@ -192,9 +192,12 @@ struct MessageActions: View {
             if let forwarding, let model, let id = model.conversationId, let eventID, !eventID.isEmpty,
                !text.isEmpty || attachmentCount > 0 {
                 Button {
-                    guard !model.machine.deletedEventIDs.contains(eventID) else { return }
-                    forwarding.source = .init(id: eventID, conversationID: id, preview: QuotedMessage.excerpt(text),
-                                              attachmentCount: attachmentCount)
+                    Task { @MainActor in
+                        await Task.yield()
+                        guard !model.machine.deletedEventIDs.contains(eventID) else { return }
+                        forwarding.source = .init(id: eventID, conversationID: id, preview: QuotedMessage.excerpt(text),
+                                                  attachmentCount: attachmentCount)
+                    }
                 } label: {
                     Label("Forward", systemImage: "arrowshape.turn.up.right")
                 }

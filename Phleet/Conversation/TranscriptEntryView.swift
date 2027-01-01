@@ -210,35 +210,59 @@ struct TranscriptEntryView: View {
     @ViewBuilder
     private var humanBody: some View {
         if let forwarded = record.forwarded {
-            Label("Forwarded from \(forwarded.fromName)", systemImage: "arrowshape.turn.up.right")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if let note = forwarded.note {
-                Text(verbatim: note)
-                    .textSelection(.enabled)
-                    .modifier(MessageBubble(sender: sender))
+            VStack(alignment: .leading, spacing: 6) {
+                if let note = forwarded.note {
+                    Text(verbatim: note).textSelection(.enabled)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Forwarded from \(forwarded.fromName)", systemImage: "arrowshape.turn.up.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    attachments
+                    if let text = record.text.map(forwarded.body), !text.isEmpty {
+                        messageText(text, onOwnBubble: false)
+                    }
+                }
+                .foregroundStyle(Color.primary)
+                .tint(Color.accentColor)
+                .padding(.vertical, 8)
+                .padding(.horizontal, 10)
+                .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 10))
             }
+            .modifier(MessageBubble(sender: sender, failed: failed))
+        } else {
+            attachments
+            plainBody
         }
+    }
+
+    private var attachments: some View {
         ForEach(record.attachments) { attachment in
             SentAttachmentView(attachment: attachment, images: images)
         }
+    }
 
-        let words = record.text.map { record.forwarded?.body($0) ?? $0 }
-        if let text = words, !text.isEmpty {
-            selectableBody(
-                text,
-                speaker: "conversation.speaker.you",
-                identifier: .conversationMessageBody,
-                copyActionKey: "conversation.copy.message"
-            )
-            .modifier(LinkPreviewMessage(text: text, onOwnBubble: sender == .me && !failed))
-            .modifier(MessageBubble(sender: sender, failed: failed))
+    private func messageText(_ text: String, onOwnBubble: Bool) -> some View {
+        selectableBody(
+            text,
+            speaker: "conversation.speaker.you",
+            identifier: .conversationMessageBody,
+            copyActionKey: "conversation.copy.message"
+        )
+        .modifier(LinkPreviewMessage(text: text, onOwnBubble: onOwnBubble))
+    }
+
+    @ViewBuilder
+    private var plainBody: some View {
+        if let text = record.text, !text.isEmpty {
+            messageText(text, onOwnBubble: sender == .me && !failed)
+                .modifier(MessageBubble(sender: sender, failed: failed))
         } else if record.text == nil {
             statedBody(
                 "conversation.message.unavailable",
                 identifier: .conversationMessageUnavailable
             )
-        } else if record.attachments.isEmpty && record.forwarded?.note == nil {
+        } else if record.attachments.isEmpty {
             statedBody("conversation.message.empty", identifier: .conversationMessageEmpty)
         }
     }
