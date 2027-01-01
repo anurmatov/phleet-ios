@@ -21,7 +21,11 @@ struct ConversationTranscriptView: View {
     @State private var deletionTarget: String?
 
     private func requestDeletion(_ eventID: String) {
-        deletionTarget = eventID
+        // Let the footer menu dismiss before presenting the alert.
+        Task { @MainActor in
+            await Task.yield()
+            deletionTarget = eventID
+        }
     }
 
     private func canDeleteSubmission(_ record: SubmissionRecord) -> Bool {
