@@ -132,23 +132,6 @@ struct MessageSenderHeader: View {
     }
 }
 
-/// Opens the confirmation alert; tapping this button alone never deletes a message.
-struct DeleteMessageButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "trash")
-                .imageScale(.small)
-                .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("conversation.deleteMessage")
-        .accessibilityLabel("Delete message")
-    }
-}
-
 /// What is under a message, in one row. At accessibility sizes, where a row cannot fit, its parts
 /// go one under the other.
 struct MessageFooterRow<Content: View>: View {
@@ -170,6 +153,8 @@ struct MessageFooterRow<Content: View>: View {
 struct IncomingMessageFooter: View {
     let at: Date?
     let eventID: String
+    let text: String
+    var attachmentCount = 0
     var listen: SpeechPlaybackButton?
     var onReply: (() -> Void)?
     var addReaction: AddReactionButton?
@@ -182,41 +167,72 @@ struct IncomingMessageFooter: View {
                     .font(.caption2)
                     .monospacedDigit()
             }
-            listen
-            CopyMessageLinkButton(eventID: eventID)
-            if let onDelete { DeleteMessageButton { onDelete(eventID) } }
             if let onReply { ReplyButton(action: onReply) }
             addReaction
+            MessageActions(eventID: eventID, text: text, attachmentCount: attachmentCount,
+                           listen: listen, onDelete: onDelete)
+            if let listen, listen.isActive { listen }
         }
     }
 }
 
-struct CopyMessageLinkButton: View {
-    let eventID: String
+struct MessageActions: View {
+    let eventID: String?
+    let text: String
+    var attachmentCount = 0
+    var listen: SpeechPlaybackButton?
+    var onDelete: ((String) -> Void)?
+
     @Environment(ConversationModel.self) private var model: ConversationModel?
-    @State private var copied = false
+    @Environment(MessageForwarding.self) private var forwarding: MessageForwarding?
 
     var body: some View {
-        if let model, let url = ChatMessageLink(target: model.messageTarget, eventID: eventID).url(origin: model.origin) {
-            Button {
-                UIPasteboard.general.string = url.absoluteString
-                copied = true
-                AccessibilityNotification.Announcement(String(localized: "Link copied")).post()
-            } label: {
-                Image(systemName: copied ? "checkmark" : "link")
-                    .imageScale(.small)
-                    .frame(minWidth: 28, minHeight: 28)
-                    .contentShape(Rectangle())
+        Menu {
+            if let listen, !listen.isActive { listen }
+            if let forwarding, let model, let id = model.conversationId, let eventID, !eventID.isEmpty,
+               !text.isEmpty || attachmentCount > 0 {
+                Button {
+                    guard !model.machine.deletedEventIDs.contains(eventID) else { return }
+                    forwarding.source = .init(id: eventID, conversationID: id, preview: QuotedMessage.excerpt(text),
+                                              attachmentCount: attachmentCount)
+                } label: {
+                    Label("Forward", systemImage: "arrowshape.turn.up.right")
+                }
+                .accessibilityIdentifier("conversation.forwardMessage")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier(AccessibilityIdentifier.conversationCopyLink.identifier)
-            .accessibilityLabel(AccessibilityIdentifier.conversationCopyLink.localizedLabel)
-            .task(id: copied) {
-                guard copied else { return }
-                try? await Task.sleep(for: .seconds(2))
-                copied = false
+            if !text.isEmpty {
+                Button {
+                    UIPasteboard.general.string = text
+                } label: {
+                    Label("Copy text", systemImage: "doc.on.doc")
+                }
+                .accessibilityIdentifier("conversation.copyText")
             }
+            if let model, let eventID,
+               let url = ChatMessageLink(target: model.messageTarget, eventID: eventID).url(origin: model.origin) {
+                Button {
+                    UIPasteboard.general.string = url.absoluteString
+                    AccessibilityNotification.Announcement(String(localized: "Link copied")).post()
+                } label: {
+                    Label("Copy link", systemImage: "link")
+                }
+                .accessibilityIdentifier(AccessibilityIdentifier.conversationCopyLink.identifier)
+                .accessibilityLabel(AccessibilityIdentifier.conversationCopyLink.localizedLabel)
+            }
+            if let onDelete, let eventID {
+                Divider()
+                Button(role: .destructive) { onDelete(eventID) } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .accessibilityIdentifier("conversation.deleteMessage")
+                .accessibilityLabel("Delete message")
+            }
+        } label: {
+            Image(systemName: "ellipsis").frame(width: 28, height: 28).contentShape(Rectangle())
         }
+        .menuOrder(.fixed)
+        .accessibilityIdentifier("conversation.messageActions")
+        .accessibilityLabel("Message actions")
     }
 }
 
@@ -291,7 +307,7 @@ struct AgentReplyView: View {
                 }
                 reactions
                 IncomingMessageFooter(
-                    at: reply.at, eventID: reply.id,
+                    at: reply.at, eventID: reply.id, text: reply.text, attachmentCount: reply.attachments.count,
                     listen: SpeechPlaybackButton(reply: reply, speech: speech),
                     onReply: replyAction,
                     addReaction: addReaction,

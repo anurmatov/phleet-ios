@@ -263,6 +263,37 @@ final class ChatModel {
         return model
     }
 
+    func forwardDestination(_ target: ForwardTarget, clientInstanceId: String) async throws -> String {
+        switch target {
+        case .room(let id):
+            guard rooms.contains(where: { $0.id == id }) else {
+                throw FleetAPIError.refused(.conversationNotFound, status: 404, message: nil)
+            }
+            return id
+        case .agent(let name):
+            guard agent(named: name) != nil else {
+                throw FleetAPIError.refused(.agentUnavailable, status: 409, message: nil)
+            }
+            if let id = threads[name]?.id ?? conversations[name]?.conversationId { return id }
+            return try await tokens.authorized { token in
+                try Task.checkCancellation()
+                return try await chatAPI.openConversation(
+                    origin: connection.origin, accessToken: token, externalRef: ConversationModel.externalRef,
+                    agent: name, clientInstanceId: clientInstanceId
+                ).conversationId
+            }
+        }
+    }
+
+    func forward(_ body: ForwardBody, to id: String, source: ConversationModel) async throws {
+        try await tokens.authorized { token in
+            try Task.checkCancellation()
+            guard source.conversationId == body.sourceConversationId,
+                  !source.machine.deletedEventIDs.contains(body.sourceEventId) else { throw CancellationError() }
+            _ = try await chatAPI.forward(origin: connection.origin, accessToken: token, conversationId: id, body: body)
+        }
+    }
+
     func saveRoom(_ id: String?, body: RoomBody) async throws {
         guard canManageRooms else { throw ControlAPIError.accessDenied }
         let origin = connection.origin

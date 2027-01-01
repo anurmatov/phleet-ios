@@ -132,6 +132,9 @@ protocol FleetAPIClient {
     ) async throws -> ConversationSearchResponse
 
     /// `POST /v1/conversations/{id}/submissions`
+    func forward(origin: URL, accessToken: String, conversationId: String,
+                 body: ForwardBody) async throws -> SubmissionAcceptedResponse
+
     func submit(
         origin: URL,
         accessToken: String,
@@ -191,6 +194,11 @@ protocol FleetAPIClient {
 }
 
 extension FleetAPIClient {
+    func forward(origin: URL, accessToken: String, conversationId: String,
+                 body: ForwardBody) async throws -> SubmissionAcceptedResponse {
+        throw FleetAPIError.unexpectedStatus(501)
+    }
+
     func deleteMessage(origin: URL, accessToken: String, conversationId: String, eventId: String) async throws {
         throw FleetAPIError.unexpectedStatus(501)
     }

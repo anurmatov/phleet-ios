@@ -306,8 +306,15 @@ final class ConversationSmokeTests: XCTestCase {
         element(in: app, .conversationSend).tap()
 
         XCTAssertTrue(element(in: app, .conversationReplyBody).waitForExistence(timeout: 30))
+        let menu = app.buttons.matching(identifier: "conversation.messageActions").firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCTAssertEqual(menu.label, "Message actions")
+        XCTAssertFalse(app.buttons["conversation.deleteMessage"].exists)
+        menu.tap()
         let delete = app.buttons.matching(identifier: "conversation.deleteMessage").firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["conversation.copyText"].exists)
+        XCTAssertTrue(app.buttons["conversation.forwardMessage"].exists)
         delete.tap()
         let alert = app.alerts["Delete message?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))

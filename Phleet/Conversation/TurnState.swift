@@ -179,6 +179,7 @@ struct SubmissionRecord: Equatable, Sendable, Identifiable {
     /// message names. `nil` until that event has been seen.
     var textEventId: String?
     var textDeleted = false
+    var forwarded: ForwardedMessage?
 
     /// The `eventId` of the earlier message this one answers, when it answers one.
     var replyToEventId: String?
@@ -487,6 +488,7 @@ struct TurnStateMachine: Equatable, Sendable {
                 record.textDeleted = true
                 record.textEventId = nil
                 record.text = nil
+                record.forwarded = nil
                 record.attachments = []
                 record.replyToEventId = nil
                 record.sentAt = nil
@@ -720,6 +722,7 @@ struct TurnStateMachine: Equatable, Sendable {
         ensureRecord(id)
         records[id]?.actor = event.actor
         records[id]?.text = text
+        records[id]?.forwarded = payload.forwarded
         records[id]?.attachments = payload.attachments
         records[id]?.sentAt = event.emittedDate
         records[id]?.textEventId = event.eventId

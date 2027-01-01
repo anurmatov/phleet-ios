@@ -184,6 +184,7 @@ enum ProgressActivity: Hashable, Sendable {
 /// and counted rather than rendered as an empty message.
 struct SubmissionTextPayload: Equatable, Sendable {
     let text: String?
+    var forwarded: ForwardedMessage?
     /// What was sent with the words. Empty for a message that was only words, which is what a
     /// payload without the key means.
     var attachments: [AttachmentDescriptor] = []

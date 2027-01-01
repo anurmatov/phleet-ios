@@ -17,6 +17,7 @@ struct ConversationTranscriptView: View {
     let scrollRequest: Int
     @FocusState.Binding var composerFocused: Bool
 
+    @State private var forwarding = MessageForwarding()
     @State private var deletionTarget: String?
 
     private func requestDeletion(_ eventID: String) {
@@ -78,6 +79,28 @@ struct ConversationTranscriptView: View {
                         guard !followsBottom, let old,
                               model.displayedTranscript.entries.contains(where: { $0.id == old }) else { return }
                         proxy.scrollTo(old, anchor: .top)
+                    }
+            }
+        }
+        .environment(forwarding)
+        .sheet(item: Binding(get: { forwarding.source }, set: { forwarding.source = $0 })) { _ in
+            if let chat = appEnvironment.chat, let credential = appEnvironment.credential {
+                ForwardMessageSheet(forwarding: forwarding, model: model, chat: chat,
+                                    clientInstanceId: credential.clientInstanceId)
+            }
+        }
+        .onChange(of: forwarding.source.map { model.machine.deletedEventIDs.contains($0.id) }) { _, deleted in
+            if deleted == true { forwarding.clear() }
+        }
+        .onDisappear { forwarding.clear() }
+        .overlay(alignment: .top) {
+            if forwarding.confirmed {
+                Text("Message forwarded")
+                    .padding(10)
+                    .background(.regularMaterial, in: Capsule())
+                    .task {
+                        try? await Task.sleep(for: .seconds(2))
+                        forwarding.confirmed = false
                     }
             }
         }
