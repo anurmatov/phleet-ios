@@ -40,7 +40,9 @@ TEST_ACTION := $(if $(CI),test,clean test)
 
 # Optional space-separated test targets for `make test`, e.g. ONLY_TESTING=PhleetTests.
 ONLY_TESTING ?=
+SKIP_TESTING ?=
 ONLY_TESTING_FLAGS := $(foreach target,$(ONLY_TESTING),-only-testing:$(target))
+SKIP_TESTING_FLAGS := $(foreach target,$(SKIP_TESTING),-skip-testing:$(target))
 
 .PHONY: all generate build test lint selftest icon clean
 
@@ -65,10 +67,8 @@ test: generate
 	@set -e; \
 	DEST="$$(./scripts/select-simulator.sh)"; \
 	echo "Destination: $$DEST"; \
-	UDID="$${DEST##*id=}"; \
-	{ xcrun simctl boot "$$UDID" >/dev/null 2>&1 || true; } & \
 	xcodebuild $(XCODEBUILD_FLAGS) -destination "$$DEST" \
-	    -resultBundlePath "$(RESULT_BUNDLE)" $(ONLY_TESTING_FLAGS) $(TEST_ACTION)
+	    -resultBundlePath "$(RESULT_BUNDLE)" $(ONLY_TESTING_FLAGS) $(SKIP_TESTING_FLAGS) $(TEST_ACTION)
 
 lint:
 	./scripts/check-no-speech-models.sh Phleet
@@ -76,6 +76,7 @@ lint:
 	./scripts/check-app-icon.sh
 
 selftest:
+	python3 scripts/aggregate-portable-evidence.py --self-test
 	./scripts/check-no-speech-models.sh --self-test
 	./scripts/select-simulator.sh --self-test
 	./scripts/check-no-private-values.sh --self-test
