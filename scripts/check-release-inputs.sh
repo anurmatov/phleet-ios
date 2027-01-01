@@ -41,13 +41,16 @@ check_inputs() {
     for name in $REQUIRED_INPUTS; do
         value="${!name:-}"
         # Whitespace-only counts as missing: an empty secret is a common way for this to go
-        # wrong quietly, and it is not a usable value. Stripping every [[:space:]] character
-        # and testing what is left covers tabs, newlines and runs of any length -- enumerating
-        # a few literal space patterns would let a tab through as if it were a real value.
-        if [ -z "${value//[[:space:]]/}" ]; then
-            printf '%s\n' "$name"
-            missing=$((missing + 1))
-        fi
+        # wrong quietly, and it is not a usable value. The case pattern stops at the first
+        # non-whitespace byte, so tabs, newlines and runs of any length are covered without the
+        # quadratic rewrite that stalled Bash 3.2 on multi-kilobyte profiles.
+        case "$value" in
+            *[![:space:]]*) ;;
+            *)
+                printf '%s\n' "$name"
+                missing=$((missing + 1))
+                ;;
+        esac
     done
 
     if [ "$missing" -ne 0 ]; then
@@ -60,6 +63,10 @@ check_inputs() {
 
 self_test() {
     local script out status failures=0 expected_count=10 reported sorted_expected sorted_actual
+    local APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_PRIVATE_KEY
+    local DISTRIBUTION_CERTIFICATE_P12 DISTRIBUTION_CERTIFICATE_PASSWORD PROVISIONING_PROFILE
+    local PROVISIONING_PROFILE_WIDGETS PROVISIONING_PROFILE_SHARE KEYCHAIN_PASSWORD DEVELOPMENT_TEAM
+    local big="" i ws matched start_seconds elapsed
 
     script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 
@@ -91,6 +98,50 @@ self_test() {
         printf 'expected:\n%s\nactual:\n%s\n' "$sorted_expected" "$sorted_actual" >&2
         failures=$((failures + 1))
     fi
+
+    for ((i = 0; i < 6250; i++)); do
+        big+="QUJD"
+    done
+
+    APP_STORE_CONNECT_KEY_ID="key-id"
+    APP_STORE_CONNECT_ISSUER_ID="issuer-id"
+    APP_STORE_CONNECT_PRIVATE_KEY="private-key"
+    DISTRIBUTION_CERTIFICATE_P12="$big"
+    DISTRIBUTION_CERTIFICATE_PASSWORD="certificate-password"
+    PROVISIONING_PROFILE="profile"
+    PROVISIONING_PROFILE_WIDGETS="profile-widgets"
+    PROVISIONING_PROFILE_SHARE="profile-share"
+    KEYCHAIN_PASSWORD="keychain-password"
+    DEVELOPMENT_TEAM="team-id"
+
+    start_seconds=$SECONDS
+    out="$(check_inputs 2>&1)"
+    status=$?
+    elapsed=$((SECONDS - start_seconds))
+    if [ "$status" -eq 0 ] && [ -z "$out" ] && [ "$elapsed" -le 2 ]; then
+        printf 'ok    valid inputs, including a ~25 KB value, succeed quickly\n'
+    else
+        printf 'NOT OK expected valid inputs to succeed quickly, got exit %d in %ds with output: %s\n' \
+            "$status" "$elapsed" "${out:-<empty>}" >&2
+        failures=$((failures + 1))
+    fi
+
+    for ws in "   " $'\t\t' $'\n\n'; do
+        APP_STORE_CONNECT_KEY_ID="$ws"
+        out="$(check_inputs 2>&1)"
+        status=$?
+        case "$out" in
+            *APP_STORE_CONNECT_KEY_ID*) matched=1 ;;
+            *) matched=0 ;;
+        esac
+        if [ "$status" -eq 1 ] && [ "$matched" -eq 1 ]; then
+            printf 'ok    whitespace-only value is rejected as missing\n'
+        else
+            printf 'NOT OK expected whitespace-only value to be rejected as missing, got exit %d with output: %s\n' \
+                "$status" "${out:-<empty>}" >&2
+            failures=$((failures + 1))
+        fi
+    done
 
     if [ "$failures" -ne 0 ]; then
         printf 'check-release-inputs.sh --self-test: %d assertion(s) failed\n' "$failures" >&2
