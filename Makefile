@@ -34,6 +34,14 @@ XCODEBUILD_FLAGS := \
     PROVISIONING_PROFILE_SPECIFIER="" \
     CURRENT_PROJECT_VERSION=$(BUILD_NUMBER)
 
+# CI runners start from a clean checkout, so `clean` only adds a full rebuild. Local runs keep
+# `clean test` so stale build products cannot mask a failure.
+TEST_ACTION := $(if $(CI),test,clean test)
+
+# Optional space-separated test targets for `make test`, e.g. ONLY_TESTING=PhleetTests.
+ONLY_TESTING ?=
+ONLY_TESTING_FLAGS := $(foreach target,$(ONLY_TESTING),-only-testing:$(target))
+
 .PHONY: all generate build test lint selftest icon clean
 
 all: lint selftest generate test
@@ -54,10 +62,13 @@ build: generate
 test: generate
 	@mkdir -p build
 	@rm -rf "$(RESULT_BUNDLE)"
-	@DEST="$$(./scripts/select-simulator.sh)" && \
-	    echo "Destination: $$DEST" && \
-	    xcodebuild $(XCODEBUILD_FLAGS) -destination "$$DEST" \
-	        -resultBundlePath "$(RESULT_BUNDLE)" clean test
+	@set -e; \
+	DEST="$$(./scripts/select-simulator.sh)"; \
+	echo "Destination: $$DEST"; \
+	UDID="$${DEST##*id=}"; \
+	{ xcrun simctl boot "$$UDID" >/dev/null 2>&1 || true; } & \
+	xcodebuild $(XCODEBUILD_FLAGS) -destination "$$DEST" \
+	    -resultBundlePath "$(RESULT_BUNDLE)" $(ONLY_TESTING_FLAGS) $(TEST_ACTION)
 
 lint:
 	./scripts/check-no-speech-models.sh Phleet
