@@ -2,7 +2,7 @@
 # No git checkout: upstream also holds the entire model catalogue.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-rev=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+rev=17d480f8b9fba8cce6e46d91e4c66a339df0e00a
 rust=1.93.0
 root="$PWD/.tools/tinyasr"
 manifest="$PWD/scripts/tinyasr.sha256"

@@ -1,6 +1,6 @@
-TinyASR — dkaraush/tinyasr (c2e03f26442ab2e4b9e14c3919a85eede2f86d84)
+TinyASR — dkaraush/tinyasr (17d480f8b9fba8cce6e46d91e4c66a339df0e00a)
 https://github.com/dkaraush/tinyasr
-On-demand models: TelegramMessenger/TinyASR, revision 0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239
+On-demand models: TelegramMessenger/TinyASR, revision 92e3cd22052e233b2eec70f91f5fafb6ceda338b
 
                                  Apache License
                            Version 2.0, January 2004
