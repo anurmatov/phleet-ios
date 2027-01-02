@@ -4,14 +4,15 @@ import zlib
 
 enum SpeechAsset: String, Sendable {
     case vad = "silero_vad.onnx", lid = "tinylid.bin"
-    case english = "en-ru-uk.tzf", kyrgyz = "kk-ky.tzf"
+    case english = "en.tzf", russianUkrainian = "en-ru-uk.tzf", kyrgyz = "kk-ky.tzf"
 
-    static let packs: [Self] = [.english, .kyrgyz]
+    static let packs: [Self] = [.english, .russianUkrainian, .kyrgyz]
     static let core: [Self] = [.vad, .lid]
 
     var languages: [String] {
         switch self {
-        case .english: ["en", "ru", "uk"]
+        case .english: ["en"]
+        case .russianUkrainian: ["ru", "uk"]
         case .kyrgyz: ["kk", "ky"]
         default: []
         }
@@ -21,13 +22,14 @@ enum SpeechAsset: String, Sendable {
         switch self {
         case .vad: "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"
         case .lid: "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876"
-        case .english: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53"
+        case .english: "90099a89382206519d84202a902d818cac6779187932e2b1f4571c48ba314574"
+        case .russianUkrainian: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53"
         case .kyrgyz: "9af0bc3bb49824d7c5e02a9f81118b19d5d8984af75479a8ab18e8e0ccc7bd12"
         }
     }
 
     static func download(_ asset: Self) async throws -> Data {
-        let base = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/"
+        let base = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/92e3cd22052e233b2eec70f91f5fafb6ceda338b/models/"
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
@@ -174,7 +176,12 @@ struct DictationSection: View {
                 ForEach(SpeechAsset.packs, id: \.self) { pack in
                     let ready = settings.installed.contains(pack)
                     VStack(alignment: .leading) {
-                        Text(pack == .english ? "English, Russian, Ukrainian · 31.9 MiB" : "Kazakh, Kyrgyz · 36 MiB")
+                        switch pack {
+                        case .english: Text("English · 33.7 MiB")
+                        case .russianUkrainian: Text("Russian, Ukrainian · 31.9 MiB")
+                        case .kyrgyz: Text("Kazakh, Kyrgyz · 36 MiB")
+                        case .vad, .lid: EmptyView()
+                        }
                         Button(role: ready ? .destructive : nil) {
                             Task { await settings.change(pack) }
                         } label: {

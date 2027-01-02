@@ -4,11 +4,12 @@ import XCTest
 final class LocalDictationTests: XCTestCase {
     private final class Decoder: LocalDecoder {
         var detected: String? = "ky"
+        var expectedCandidates = ["kk", "ky"]
         var detections = 0
         var started: [String] = []
         var input: [Float] = []
         func detect(_ samples: [Float], candidates: [String]) -> String? {
-            XCTAssertEqual(candidates, ["kk", "ky"])
+            XCTAssertEqual(candidates, expectedCandidates)
             detections += 1
             return detected
         }
@@ -34,6 +35,28 @@ final class LocalDictationTests: XCTestCase {
         }
     }
 
+    func testDedicatedEnglishAndSharedRussianUkrainian() throws {
+        XCTAssertEqual(SpeechAsset.english.rawValue, "en.tzf")
+        XCTAssertEqual(SpeechAsset.russianUkrainian.rawValue, "en-ru-uk.tzf")
+        let candidates = SpeechAsset.english.languages + SpeechAsset.russianUkrainian.languages
+        XCTAssertEqual(candidates, ["en", "ru", "uk"])
+        for code in ["en", "en-US", "ru", "uk"] {
+            let decoder = Decoder()
+            decoder.expectedCandidates = candidates
+            decoder.detected = code
+            var session = LocalRecognition(decoder: decoder, candidates: candidates, language: "")
+            try session.push([0.1], stopping: true)
+            let route = try TinyDecoder.route(XCTUnwrap(decoder.started.first))
+            XCTAssertEqual(route.pack, code.hasPrefix("en") ? .english : .russianUkrainian)
+            XCTAssertEqual(route.language, code.hasPrefix("en") ? "en-US" : code)
+        }
+        let decoder = Decoder()
+        var explicit = LocalRecognition(decoder: decoder, candidates: ["en"], language: "en")
+        try explicit.push([0.1])
+        XCTAssertEqual(try TinyDecoder.route(XCTUnwrap(decoder.started.first)).language, "en-US")
+        XCTAssertEqual(decoder.detections, 0)
+    }
+
     func testSilenceAndExplicitLanguage() throws {
         let decoder = Decoder()
         decoder.detected = nil
@@ -57,7 +80,7 @@ final class LocalDictationTests: XCTestCase {
     }
 
     func testNativeVersionAndInvalidModelRejection() throws {
-        XCTAssertEqual(TinyDecoder.version, 10)
+        XCTAssertEqual(TinyDecoder.version, 11)
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -93,12 +116,17 @@ final class LocalDictationTests: XCTestCase {
         XCTAssertEqual(settings.installed, [.english])
         XCTAssertEqual(try Data(contentsOf: packs.file(.english)), Data("fixture".utf8))
         XCTAssertTrue(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        await settings.change(.russianUkrainian)
+        XCTAssertEqual(settings.installed, [.english, .russianUkrainian])
         settings.language = "ru"
         let restored = DictationSettings(preferences: prefs, packs: packs)
         XCTAssertTrue(restored.local)
         XCTAssertEqual(restored.language, "ru")
         await restored.change(.kyrgyz)
         await restored.change(.english)
+        XCTAssertEqual(restored.language, "ru")
+        XCTAssertEqual(packs.installed, [.russianUkrainian, .kyrgyz])
+        await restored.change(.russianUkrainian)
         XCTAssertEqual(restored.language, "")
         XCTAssertEqual(packs.installed, [.kyrgyz])
         await restored.change(.kyrgyz)

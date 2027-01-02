@@ -69,6 +69,8 @@ struct LocalRecognition {
                 input = buffer
                 buffer = []
             }
+            // TinyLID and saved settings use "en"; the dedicated TZF8 session uses "en-US".
+            if code == "en-US" { code = "en" }
             guard candidates.contains(code) else { throw RecognitionError.invalidModel }
             try decoder.start(language: code)
             started = true
@@ -115,14 +117,20 @@ final class TinyDecoder: LocalDecoder {
         return result == 1 ? code.withUnsafeBufferPointer { String(cString: $0.baseAddress!) } : nil
     }
 
-    func start(language: String) throws {
-        guard Self.version == 10, let pack = SpeechAsset.packs.first(where: { $0.languages.contains(language) })
+    static func route(_ code: String) throws -> (pack: SpeechAsset, language: String) {
+        guard let pack = SpeechAsset.packs.first(where: { $0.languages.contains(code) })
         else { throw RecognitionError.invalidModel }
+        return (pack, pack == .english ? "en-US" : code)
+    }
+
+    func start(language: String) throws {
+        guard Self.version == 11 else { throw RecognitionError.invalidModel }
+        let route = try Self.route(language)
         tinylid_free(detector)
         detector = nil
-        models = tinyasr_load_file(packs.file(pack).path, packs.file(.vad).path, nil, 0)
+        models = tinyasr_load_file(packs.file(route.pack).path, packs.file(.vad).path, nil, 0)
         guard let models else { throw RecognitionError.invalidModel }
-        session = tinyasr_session_new(models, language, nil, 0, 0, nil, 0)
+        session = tinyasr_session_new(models, route.language, nil, 0, 0, nil, 0)
         guard session != nil else { throw RecognitionError.invalidModel }
     }
 
