@@ -57,6 +57,18 @@ final class LocalDictationTests: XCTestCase {
         XCTAssertEqual(decoder.detections, 0)
     }
 
+    func testOldCombinedPackAloneCannotStartDedicatedEnglish() throws {
+        let decoder = Decoder()
+        decoder.expectedCandidates = SpeechAsset.russianUkrainian.languages
+        XCTAssertEqual(decoder.expectedCandidates, ["ru", "uk"])
+        decoder.detected = "en-US"
+        for language in ["", "en"] {
+            var session = LocalRecognition(decoder: decoder, candidates: decoder.expectedCandidates, language: language)
+            XCTAssertThrowsError(try session.push([0.1], stopping: true))
+        }
+        XCTAssertTrue(decoder.started.isEmpty)
+    }
+
     func testSilenceAndExplicitLanguage() throws {
         let decoder = Decoder()
         decoder.detected = nil
